@@ -1,0 +1,74 @@
+# AGENTS.md
+
+Guide for AI coding agents and human contributors working on **JCSVEditor**.
+
+## Project Summary
+
+JCSVEditor is a lightweight Java Swing desktop viewer and editor for:
+- **CSV** (`.csv`) — read and edit raw text (preserves leading zeros, supports UTF-8/GBK/Big5, handles UTF-8 BOM and multiline quoted fields)
+- **Plain Text** (`.txt`) — read and edit
+- **Apache Parquet** (`.parquet`) — read-only inspection with schema column headers, logical type formatting, nested type display, and export to CSV via **Save As**
+
+## Requirements & Commands
+
+- **JDK**: 17 or newer (bytecode compiled with `--release 17`, verified on JDK 17 and JDK 21)
+- **Build tool**: Maven 3.8+
+
+```bash
+# Compile with -Xlint:all (must produce 0 warnings)
+mvn compile
+
+# Run all JUnit 5 tests (runs headless via -Djava.awt.headless=true)
+mvn test
+
+# Build runnable uber-JAR (target/JCSVEditor.jar)
+mvn package
+
+# Run the application (optionally passing files to open immediately)
+java -jar target/JCSVEditor.jar [file1.csv file2.parquet ...]
+```
+
+## Architecture Map
+
+All Java code lives under the `jcsveditor` root package (never add classes to the default package):
+
+| Package / Path | Responsibility | Key Types |
+| --- | --- | --- |
+| `jcsveditor` | Application entry point | `Main` |
+| `jcsveditor.model` | Pure, Swing-free domain models and typed event store | `DocumentType`, `TabularData`, `OpenDocument`, `DocumentStore`, `DocumentEvent`, `DocumentStoreListener` |
+| `jcsveditor.parser` | Streaming RFC 4180 CSV tokenizer & parser | `CSVTokenizer`, `CSVParser`, `CSVParseException` |
+| `jcsveditor.io` | Format readers/writers and Parquet codec layer | `DocumentIO`, `CsvFileIO`, `TextFileIO`, `ParquetFileIO`, `ParquetValueFormatter`, `LocalCompressionCodecFactory` |
+| `jcsveditor.view` | Modular Swing UI components | `MainFrame`, `ContentPanel`, `SidebarPanel`, `FileExplorerPanel`, `OpenFilesPanel`, `CSVTable`, `CSVTableModel`, `TableOperations`, `AboutDialog`, `IconLoader` |
+| `src/main/resources/icons/` | Bundled UI icons loaded via classpath (`IconLoader`) | lowercase filenames (`csv.png`, `txt.png`, `parquet.png`, etc.) |
+| `sample/` | Sample CSV and Parquet fixtures used in manual and automated tests | `utf8_nobom.csv`, `utf8_bom.csv`, `utf8_multiple_line.csv`, `gbk.csv`, `big5.csv`, `employees.parquet` |
+
+## Key Invariants & Design Decisions
+
+1. **Zero Hadoop runtime for Parquet**:
+   - `ParquetFileIO` reads local files via `LocalInputFile` + `PlainParquetConfiguration` + `LocalCompressionCodecFactory` with `withUseHadoopVectoredIo(false)`.
+   - `hadoop-common` and `hadoop-mapreduce-client-core` in `pom.xml` have all transitive dependencies excluded (`*:*`) so they only satisfy `parquet-hadoop` bytecode signatures.
+   - **Never** instantiate `org.apache.hadoop.conf.Configuration`, `HadoopInputFile`, or Hadoop `CodecFactory` — doing so will fail at runtime and break Windows/Java 17+ portability.
+2. **UI decoupled from models and I/O**:
+   - Keep `jcsveditor.model`, `jcsveditor.parser`, and `jcsveditor.io` free of Swing dialogs (`JOptionPane`, `JFrame`, etc.) so everything can be unit-tested headlessly.
+   - `CSVTableModel` must also stay dialog-free and headless-testable.
+3. **Classpath assets only**:
+   - Load all icons through `IconLoader.load("name.ext")` from `src/main/resources/icons/` using lowercase filenames. Never use relative filesystem paths like `./graph/...`.
+4. **Strict compiler cleanliness**:
+   - `pom.xml` compiles with `-Xlint:all -Xlint:-serial` and `--release 17`.
+   - Do not use deprecated APIs (e.g. `java.util.Observable`/`Observer`, `new Boolean(...)`, `BytesInput.toByteArray()`).
+   - Keep Swing subclasses (`JFrame`, `JPanel`, `JDialog`, `JTable`, `JTabbedPane`) `final` unless explicitly designed for subclassing, to avoid JDK 21+ `this-escape` warnings.
+5. **Headless testing**:
+   - `maven-surefire-plugin` runs with `-Djava.awt.headless=true`. All tests must pass without an X11/display server.
+
+## Common Maintenance Recipes
+
+### Adding a new tabular file format (e.g., TSV or JSONL)
+1. Add a new constant to `jcsveditor.model.DocumentType` with extension, filter label, `tabular`, and `editable` flags.
+2. Implement `<Format>FileIO` in `jcsveditor.io` returning `TabularData` and wire it in `DocumentIO.readTabular(...)`.
+3. Add a lowercase icon in `src/main/resources/icons/` and map it in `FileExplorerPanel.FileTreeCellRenderer`.
+4. Add a `FileNameExtensionFilter` in `MainFrame` if needed (`DocumentType.allExtensions()` updates the combined filter automatically).
+5. Add unit tests under `src/test/java/jcsveditor/io/` and verify with `mvn test`.
+
+### Supporting an additional Parquet logical type or compression codec
+- **Logical types**: extend `ParquetValueFormatter` (`formatInt32`, `formatInt64`, `formatBinary`, or `formatGroup`) and add a test case to `ParquetFileIOTest`.
+- **Compression codecs**: implement `BytesInputDecompressor` (and `BytesInputCompressor` for tests) in `LocalCompressionCodecFactory` and add the codec to the parameterized test in `ParquetFileIOTest`.

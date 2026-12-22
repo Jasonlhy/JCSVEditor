@@ -1,90 +1,92 @@
 package jcsveditor.view;
 
-import javax.swing.*;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultCellEditor;
+import javax.swing.JCheckBox;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableModel;
-import java.awt.*;
+import java.awt.Component;
+import java.awt.Font;
+import java.util.Objects;
 
 /**
- * Created by jason on 3/6/2017.
+ * {@link JTable} configured for multi-line raw text rendering and editing of CSV and Parquet cells.
  */
+public final class CSVTable extends JTable {
 
-class TextAreaEditor extends DefaultCellEditor {
-    protected JScrollPane scrollpane;
-    protected JTextArea textarea;
-
-    public TextAreaEditor() {
-        super(new JCheckBox());
-        scrollpane = new JScrollPane();
-        textarea = new JTextArea();
-        scrollpane.getViewport().add(textarea);
-    }
-
-    public Component getTableCellEditorComponent(JTable table, Object value,
-                                                 boolean isSelected, int row, int column) {
-        textarea.setText((String) value);
-
-        return scrollpane;
-    }
-
-    public Object getCellEditorValue() {
-        return textarea.getText();
-    }
-}
-
-
-class TextAreaRenderer extends JScrollPane implements TableCellRenderer
-{
-    JTextArea textarea;
-
-    public TextAreaRenderer() {
-        textarea = new JTextArea();
-        getViewport().add(textarea);
-        this.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        this.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-        this.setBorder(BorderFactory.createEmptyBorder());
-    }
-
-    public Component getTableCellRendererComponent(JTable table, Object value,
-                                                   boolean isSelected, boolean hasFocus,
-                                                   int row, int column)
-    {
-        if (isSelected) {
-            setForeground(table.getSelectionForeground());
-            setBackground(table.getSelectionBackground());
-            textarea.setForeground(table.getSelectionForeground());
-            textarea.setBackground(table.getSelectionBackground());
-        } else {
-            setForeground(table.getForeground());
-            setBackground(table.getBackground());
-            textarea.setForeground(table.getForeground());
-            textarea.setBackground(table.getBackground());
-        }
-
-        textarea.setText((String) value);
-        textarea.setCaretPosition(0);
-
-        return this;
-    }
-}
-
-public class CSVTable extends JTable {
-    public CSVTable(TableModel tableModel){
+    public CSVTable(TableModel tableModel) {
         super(tableModel);
 
-        this.setDefaultRenderer(String.class, new TextAreaRenderer());
-        this.setDefaultEditor(String.class, new TextAreaEditor());
+        setDefaultRenderer(String.class, new TextAreaRenderer());
+        setDefaultEditor(String.class, new TextAreaEditor());
 
-        this.setRowHeight(40);
-        this.setRowSelectionAllowed(true);
-        this.setColumnSelectionAllowed(false);
+        setRowHeight(36);
+        setRowSelectionAllowed(true);
+        setColumnSelectionAllowed(false);
+        setDragEnabled(false);
 
-        this.setDragEnabled(false);
+        // Sans-serif supports Unicode/UTF-8 glyphs reliably across platforms.
+        setFont(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
+        setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+    }
 
-        // the original font is Dialog which do not supports UTF-8
-        // assume system sans_serif supports the file encoding such as UTF-8
-        this.setFont(new Font("SANS_SERIF", Font.PLAIN, 12));
+    private static final class TextAreaEditor extends DefaultCellEditor {
+        private final JScrollPane scrollPane;
+        private final JTextArea textArea;
 
-        this.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        TextAreaEditor() {
+            super(new JCheckBox());
+            this.textArea = new JTextArea();
+            this.scrollPane = new JScrollPane(textArea);
+        }
+
+        @Override
+        public Component getTableCellEditorComponent(
+                JTable table, Object value, boolean isSelected, int row, int column) {
+            textArea.setFont(table.getFont());
+            textArea.setText(Objects.toString(value, ""));
+            return scrollPane;
+        }
+
+        @Override
+        public Object getCellEditorValue() {
+            return textArea.getText();
+        }
+    }
+
+    private static final class TextAreaRenderer extends JScrollPane implements TableCellRenderer {
+        private final JTextArea textArea;
+
+        TextAreaRenderer() {
+            this.textArea = new JTextArea();
+            getViewport().add(textArea);
+            setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+            setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
+            setBorder(BorderFactory.createEmptyBorder());
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(
+                JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
+            if (isSelected) {
+                setForeground(table.getSelectionForeground());
+                setBackground(table.getSelectionBackground());
+                textArea.setForeground(table.getSelectionForeground());
+                textArea.setBackground(table.getSelectionBackground());
+            } else {
+                setForeground(table.getForeground());
+                setBackground(table.getBackground());
+                textArea.setForeground(table.getForeground());
+                textArea.setBackground(table.getBackground());
+            }
+
+            textArea.setFont(table.getFont());
+            textArea.setText(Objects.toString(value, ""));
+            textArea.setCaretPosition(0);
+            return this;
+        }
     }
 }

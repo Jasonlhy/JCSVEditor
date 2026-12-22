@@ -1,10 +1,7 @@
 package jcsveditor.parser;
 
-/***
- * All CSV Parse Error as Runtime error, including parser, File IO
- *
- * @author jason
- *
+/**
+ * Unchecked exception representing CSV parsing or I/O errors.
  */
 public class CSVParseException extends RuntimeException {
     public CSVParseException(String message) {

@@ -1,109 +1,86 @@
 package jcsveditor.parser;
 
-import java.io.*;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Paths;
+import java.nio.file.Path;
+import java.util.Objects;
 
-public class CSVTokenizer {
+/**
+ * Character-level streaming tokenizer for CSV inputs.
+ * Handles Windows ({@code \r\n}), Unix ({@code \n}), and legacy Mac ({@code \r}) line endings
+ * and strips a leading UTF-8 Byte Order Mark (BOM) when present.
+ */
+public class CSVTokenizer implements AutoCloseable {
+    private static final int CARRIAGE_RETURN = '\r';
+    private static final int NEW_LINE = '\n';
+    private static final int UTF8_BOM = '\uFEFF';
+
+    private final BufferedReader reader;
     private boolean eol;
-    private BufferedReader reader;
+    private boolean started;
     private int currentChar = 0;
 
-    private static int CARRIAGE_RETURN = 13;
-    private static int NEW_LINE = 10;
+    public CSVTokenizer(BufferedReader reader) {
+        this.reader = Objects.requireNonNull(reader, "reader must not be null");
+    }
 
+    public CSVTokenizer(Path path) throws IOException {
+        this(path, StandardCharsets.UTF_8);
+    }
 
-    public boolean isEOF(){
+    public CSVTokenizer(Path path, Charset charset) throws IOException {
+        Objects.requireNonNull(path, "path must not be null");
+        Objects.requireNonNull(charset, "charset must not be null");
+        this.reader = Files.newBufferedReader(path, charset);
+    }
+
+    public CSVTokenizer(String path) throws IOException {
+        this(Path.of(path), StandardCharsets.UTF_8);
+    }
+
+    public CSVTokenizer(File file) throws IOException {
+        this(Objects.requireNonNull(file, "file must not be null").toPath(), StandardCharsets.UTF_8);
+    }
+
+    public boolean isEOF() {
         return currentChar == -1;
     }
 
-    public boolean isEOL(){
+    public boolean isEOL() {
         return eol;
     }
 
-    public char peek(){
+    public char peek() {
         return (char) currentChar;
     }
 
-    // this constructor is mainly used for testing
-    public CSVTokenizer(BufferedReader reader){
-        this.reader = reader;
-    }
-
-    public CSVTokenizer(String path){
-        try {
-            reader = Files.newBufferedReader(Paths.get(path));
-        } catch (InvalidPathException e){
-            e.printStackTrace();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-    }
-
-    public CSVTokenizer(File file){
-        try {
-            reader = new BufferedReader(new FileReader(file));
-        } catch (InvalidPathException e){
-            e.printStackTrace();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-    }
-
-    public void close(){
-        if (reader != null){
-            try {
-                reader.close();
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
-        }
-    }
-
     /**
-     * Read the next char in stream but exclude the line break character, including -1 for EOL
-     *
-     * @return
-     * @throws IOException
-     */
-    public int nextNonLB() throws IOException{
-        int c1 = next();
-        int result = c1;
-
-        do {
-            if (c1 == CARRIAGE_RETURN){
-                int c2 = next();
-                if (c2 == NEW_LINE){
-                    c1 = next();
-                } else {
-                    result = c2;
-                }
-            } else if (c1 == NEW_LINE){
-                c1 = next();
-            } else {
-                result = c1;
-            }
-        } while (result == 10 || result == 13);
-
-        return result;
-    }
-
-    /**
-     * Read the next char in stream regredless of the line
-     *
-     *
-     * @return
-     * @throws IOException if end of line or error in reading the file
+     * Reads the next character from the stream, collapsing {@code \r\n} into a single EOL transition.
      */
     public int next() throws IOException {
         int previousChar = currentChar;
         currentChar = reader.read();
-        if (eol && previousChar == CARRIAGE_RETURN && currentChar == NEW_LINE){
+
+        if (!started) {
+            started = true;
+            if (currentChar == UTF8_BOM) {
+                currentChar = reader.read();
+            }
+        }
+
+        if (eol && previousChar == CARRIAGE_RETURN && currentChar == NEW_LINE) {
             currentChar = reader.read();
         }
         eol = (currentChar == CARRIAGE_RETURN) || (currentChar == NEW_LINE);
-
         return currentChar;
+    }
+
+    @Override
+    public void close() throws IOException {
+        reader.close();
     }
 }

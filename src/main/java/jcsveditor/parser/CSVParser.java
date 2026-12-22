@@ -2,111 +2,112 @@ package jcsveditor.parser;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
-public class CSVParser {
-    private CSVTokenizer token;
-    private String[][] results;
+/**
+ * RFC 4180-compatible CSV parser supporting quoted fields, escaped quotes ({@code ""}),
+ * embedded line breaks, and CRLF/LF/CR line endings.
+ */
+public class CSVParser implements AutoCloseable {
+    private final CSVTokenizer token;
+    private String[][] results = new String[0][0];
+
+    public CSVParser(CSVTokenizer token) {
+        this.token = Objects.requireNonNull(token, "token must not be null");
+    }
+
+    public CSVParser(Path path) throws IOException {
+        this(path, StandardCharsets.UTF_8);
+    }
+
+    public CSVParser(Path path, Charset charset) throws IOException {
+        this.token = new CSVTokenizer(path, charset);
+    }
+
+    public CSVParser(String path) throws IOException {
+        this(Path.of(path), StandardCharsets.UTF_8);
+    }
+
+    public CSVParser(File file) throws IOException {
+        this(Objects.requireNonNull(file, "file must not be null").toPath(), StandardCharsets.UTF_8);
+    }
 
     public String[][] getResults() {
-//        results[0][0] = "abc\ngggg";
         return results;
     }
 
-    // this constructor is mainly used for testing
-    public CSVParser(CSVTokenizer token) {
-        this.token = token;
-    }
-
-    public CSVParser(String path) {
-        this.token = new CSVTokenizer(path);
-    }
-
-    public CSVParser(File file) {
-        this.token = new CSVTokenizer(file);
-    }
-
     /**
-     * Number of column depend on number of value field
-     *
-     * @return
+     * Parses the entire CSV stream into a rectangular 2D string array.
+     * Shorter rows are padded with empty strings ({@code ""}) so no cell is {@code null}.
      */
     public String[][] parse() throws IOException {
         List<List<String>> rowValues = new ArrayList<>();
+        int maxCols = 0;
 
-        int numRow = 0;
-        int numCol = 0;
-        do {
+        while (true) {
             List<String> cellValues = parseLine();
-            // some csv file always have line break at the very end .... just ignore it
-            boolean isTrailingRow = cellValues.size() == 1 && (cellValues.get(0).charAt(0) == ((char) - 1));
-            if (!isTrailingRow){
-                rowValues.add(cellValues);
-                if (cellValues.size() > numCol) {
-                    numCol = cellValues.size();
-                }
-                numRow++;
+            if (cellValues == null) {
+                break;
             }
-        } while (!token.isEOF());
-
-        System.out.println("numRow: " + numRow);
-        System.out.println("numCol: " + numCol);
-        results = new String[numRow][numCol];
-
-        int i = 0;
-        for (List<String> rowValue : rowValues) {
-            rowValue.toArray(results[i]);
-            i++;
+            rowValues.add(cellValues);
+            if (cellValues.size() > maxCols) {
+                maxCols = cellValues.size();
+            }
+            if (token.isEOF()) {
+                break;
+            }
         }
 
+        results = new String[rowValues.size()][maxCols];
+        for (int i = 0; i < rowValues.size(); i++) {
+            Arrays.fill(results[i], "");
+            List<String> row = rowValues.get(i);
+            for (int j = 0; j < row.size(); j++) {
+                results[i][j] = row.get(j);
+            }
+        }
         return results;
     }
 
-    /**
-     * Read a CSV line
-     *
-     * @return
-     * @throws IOException
-     */
     private List<String> parseLine() throws IOException {
-        token.next();
+        int first = token.next();
+        if (first == -1) {
+            // EOF immediately (empty file or trailing newline at EOF)
+            return null;
+        }
+        if (token.isEOL()) {
+            // Blank line
+            return List.of("");
+        }
 
-        // init
         StringBuilder builder = new StringBuilder();
-
-        // prepare
         List<String> cellValues = new ArrayList<>();
-        char current;
 
-        // edge case: first one is ,
-        if (token.peek() == ','){
+        if (token.peek() == ',') {
             cellValues.add("");
         }
 
         do {
             builder.setLength(0);
-            current = token.peek();
+            char current = token.peek();
 
-            // ',' will be skip in method
             if (current == '"') {
                 token.next();
                 readEscapedValue(builder);
                 cellValues.add(builder.toString());
             } else if (current == ',') {
-                // , as delimiter
-                // assume before it has a value
-                // also eat continuous ,
                 token.next();
-
-                // for continuous ,  e.g. "aaa|,,|bbbb"
-                while (!token.isEOL() && token.peek() == ','){
+                while (!token.isEOL() && !token.isEOF() && token.peek() == ',') {
                     cellValues.add("");
                     token.next();
                 }
-
-                // edge case: last one is ,
-                if (token.isEOL() || token.isEOF()){
+                if (token.isEOL() || token.isEOF()) {
                     cellValues.add("");
                 }
             } else {
@@ -118,20 +119,9 @@ public class CSVParser {
         return cellValues;
     }
 
-    /**
-     * Read everything util , or EOL
-     *
-     * @param builder
-     */
     private void readNonEscapedValue(StringBuilder builder) throws IOException {
-        if (token.isEOL()) {
-            // throw new CSVParseException("Unexpected End");
-        }
-
-        boolean foundComma;
-        do {
-            foundComma = false;
-
+        boolean foundComma = false;
+        while (!token.isEOL() && !token.isEOF() && !foundComma) {
             char c = token.peek();
             if (c == ',') {
                 foundComma = true;
@@ -139,67 +129,34 @@ public class CSVParser {
                 builder.append(c);
                 token.next();
             }
-        } while (!token.isEOL() && !token.isEOF() && !foundComma);
+        }
     }
 
-    /**
-     * Read everything util ", or to "EOL
-     *
-     * @param builder
-     */
     private void readEscapedValue(StringBuilder builder) throws IOException {
-        boolean foundDoubleQuote;
-        do {
-            foundDoubleQuote = false;
+        boolean foundClosingQuote = false;
+        while (!token.isEOF() && !foundClosingQuote) {
             char c = token.peek();
-
             if (c == '"') {
                 token.next();
-
-                if (!token.isEOL() && token.peek() == '"') {
-                    // 2double quote
+                if (!token.isEOL() && !token.isEOF() && token.peek() == '"') {
                     builder.append('"');
-
-                    // assume it is not end
                     token.next();
                 } else {
-                    // assume it is followed by ',' or EOL
-                    if (!token.isEOL() && token.peek() != ',') {
-//                        throw new CSVParseException("Expected , at columns: " + idx);
-                    }
-
-                    foundDoubleQuote = true;
+                    foundClosingQuote = true;
                 }
             } else {
-                if (token.isEOL()){
-                    builder.append("\n");
+                if (token.isEOL()) {
+                    builder.append('\n');
                 } else {
                     builder.append(c);
                 }
                 token.next();
             }
-        } while (!token.isEOF() && !foundDoubleQuote);
-    }
-
-    /**
-     * For debug, [----] is to distinguish the whitespace
-     */
-    public void showResult() {
-        for (int i = 0; i < results.length; i++) {
-            System.out.println("Row: " + i);
-            for (int j = 0; j < results[i].length; j++) {
-                System.out.println("Item " + j + " : [----]" + results[i][j] + "[----]");
-            }
-            System.out.println();
         }
     }
 
-    public static void main(String[] args) throws IOException {
-//        CSVParser parser = new CSVParser("C:\\Users\\jason\\Desktop\\single.csv");
-//        parser.parseLine();
-        CSVParser parser = new CSVParser("C:\\Users\\jason\\Desktop\\single_escape.csv");
-        parser.parse();
-
-        System.out.println("end of program");
+    @Override
+    public void close() throws IOException {
+        token.close();
     }
 }
