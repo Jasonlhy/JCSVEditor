@@ -258,9 +258,7 @@ public final class TabularQueryEngine {
             return "";
         }
         if (obj instanceof BigDecimal bd) {
-            return bd.stripTrailingZeros().scale() <= 0
-                    ? bd.toPlainString()
-                    : bd.toPlainString();
+            return bd.stripTrailingZeros().toPlainString();
         }
         return obj.toString();
     }

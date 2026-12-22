@@ -386,14 +386,10 @@ public final class TabularWorkspacePanel extends JPanel {
     }
 
     private void populateMetadataAndTemplates() {
-        List<String> colNames = new ArrayList<>(sourceModel.getColumnCount());
-        for (int c = 0; c < sourceModel.getColumnCount(); c++) {
-            colNames.add(sourceModel.getColumnName(c));
-        }
-        queryBarPanel.updatePresets(colNames, tableAlias);
+        queryBarPanel.setCompletionContext(sourceSchemas, tableAlias);
         queryBarPanel.showInfo("Table: data"
                 + (tableAlias != null && !tableAlias.equalsIgnoreCase("data") ? " (or " + tableAlias + ")" : "")
-                + "  —  Ctrl+Enter to run");
+                + "  —  Ctrl+Space: autocomplete · Ctrl+Enter: run");
 
         inspectorPanel.updateSchemaAndMetadata(
                 document.type(),
@@ -412,6 +408,7 @@ public final class TabularWorkspacePanel extends JPanel {
                 inferred.add(ColumnSchema.inferred(col.columnName(), col.dataType()));
             }
             sourceSchemas = List.copyOf(inferred);
+            queryBarPanel.setCompletionContext(sourceSchemas, tableAlias);
             inspectorPanel.updateSchemaAndMetadata(
                     document.type(),
                     sourceSchemas,

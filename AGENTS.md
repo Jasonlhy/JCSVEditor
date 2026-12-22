@@ -39,9 +39,10 @@ All Java code lives under the `jcsveditor` root package (never add classes to th
 | `jcsveditor.parser` | Streaming RFC 4180 CSV tokenizer & parser | `CSVTokenizer`, `CSVParser`, `CSVParseException` |
 | `jcsveditor.io` | Format readers/writers, Parquet metadata/schema extraction, codec layer | `DocumentIO`, `CsvFileIO`, `TextFileIO`, `ParquetFileIO`, `ParquetValueFormatter`, `LocalCompressionCodecFactory` |
 | `jcsveditor.analytics` | Data Wrangler column profiling, type inference, numeric stats & histograms | `DataProfiler`, `DatasetProfile`, `ColumnProfile` |
-| `jcsveditor.query` | Read-only in-memory H2 ANSI SQL query engine (`data` + file alias + WHERE shorthand) | `TabularQueryEngine`, `QueryResult`, `QueryException` |
+| `jcsveditor.query` | Read-only in-memory H2 ANSI SQL query engine & context-aware field-name autocomplete | `TabularQueryEngine`, `SqlCompletionEngine`, `QueryResult`, `QueryException` |
 | `jcsveditor.view` | Modular Swing UI & Data Wrangler workspace components | `MainFrame`, `ContentPanel`, `TabularWorkspacePanel`, `InspectorPanel`, `QueryBarPanel`, `WranglerHeaderRenderer`, `DistributionChartPanel`, `RowNumberHeader`, `SidebarPanel`, `FileExplorerPanel`, `OpenFilesPanel`, `CSVTable`, `CSVTableModel`, `TableOperations`, `AboutDialog`, `IconLoader` |
 | `src/main/resources/icons/` | Bundled UI icons loaded via classpath (`IconLoader`) | lowercase filenames (`csv.png`, `txt.png`, `parquet.png`, etc.) |
+| `docs/` | User Manual and captured UI screenshots | `USER_MANUAL.md`, `screenshots/*.png` |
 | `sample/` | Sample CSV and Parquet fixtures used in manual and automated tests | `utf8_nobom.csv`, `utf8_bom.csv`, `utf8_multiple_line.csv`, `gbk.csv`, `big5.csv`, `employees.parquet` |
 
 ## Key Invariants & Design Decisions

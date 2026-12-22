@@ -4,6 +4,10 @@ A lightweight Java desktop viewer and editor for **CSV**, **plain text**, and **
 
 Built to avoid common spreadsheet frustrations (such as silently stripping leading zeros, locking files on disk, or garbling UTF-8/GBK/Big5 encodings), while also letting you quickly inspect local Parquet datasets and export them to CSV.
 
+![JCSVEditor Data Wrangler Workspace](docs/screenshots/01-parquet-data-wrangler.png)
+
+> See the full **[User Manual with Screenshots](docs/USER_MANUAL.md)** for a complete walkthrough of the Data Wrangler workspace, Parquet Metadata/Schema inspection, SQL field autocompletion, and Dark Mode.
+
 ## Features
 
 - **VS Code Data Wrangler-style Interface**:
@@ -14,7 +18,7 @@ Built to avoid common spreadsheet frustrations (such as silently stripping leadi
   - Open `.parquet` files directly from the File Explorer, **File → Open**, or the command line — no Hadoop cluster or `winutils.exe` required.
   - **Metadata tab**: file size, total rows, row group count, `created_by`, compressed/uncompressed sizes, compression ratio, key-value footer metadata, and per-row-group codec/size breakdown.
   - **Schema tab**: structured table of physical types, logical types, repetition levels, max def/rep levels, compression, encodings, plus copyable raw Parquet schema definition.
-  - **SQL Query bar** (`Ctrl+Q` / `Ctrl+Enter`): run read-only ANSI SQL (`SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, `LIMIT`, `WITH` CTEs, aggregations) against `data` (or the file's table alias), or type a bare `WHERE` predicate shorthand (e.g. `salary > 120000 AND active = true`).
+  - **SQL Query bar** (`Ctrl+Q` / `Ctrl+Enter`) with **live field-name autocompletion** (`Ctrl+Space` or as you type): run read-only ANSI SQL (`SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, `LIMIT`, `WITH` CTEs, aggregations) against `data` (or the file's table alias), or type a bare `WHERE` predicate shorthand (e.g. `salary > 120000 AND active = true`).
   - Supports `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `ZSTD`, `LZ4`, and `LZ4_RAW` compression, primitive & logical types (`STRING`, `DATE`, `TIME`, `TIMESTAMP`, `DECIMAL`, `UUID`), legacy `INT96` timestamps, and nested structs/lists/maps.
   - Export any Parquet file or SQL query result to CSV using **Export CSV** or **File → Save As**.
 - **CSV editing**:
