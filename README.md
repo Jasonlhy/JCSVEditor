@@ -40,8 +40,7 @@ Download ready-to-run packages for **Windows** and **macOS** directly from the [
 
 1. **Standalone (Includes Embedded Java Runtime — No Java install required)**:
    - **Windows (x64)**: `JCSVEditor-<version>-windows-x64-with-jre.zip` — unzip and double-click `JCSVEditor.exe`
-   - **macOS (Apple Silicon / M1–M4)**: `JCSVEditor-<version>-macos-arm64-with-jre.dmg` — open DMG and drag `JCSVEditor.app` to Applications
-   - **macOS (Intel)**: `JCSVEditor-<version>-macos-x64-with-jre.dmg` — open DMG and drag `JCSVEditor.app` to Applications
+   - **macOS (Intel & Apple Silicon M1–M4 via Rosetta 2)**: `JCSVEditor-<version>-macos-with-jre.dmg` — open DMG and drag `JCSVEditor.app` to Applications
 2. **Lightweight (Requires Java 17+ already installed)**:
    - **Windows**: `JCSVEditor-<version>-windows-no-jre.zip` — unzip and double-click `JCSVEditor.bat`
    - **macOS**: `JCSVEditor-<version>-macos-no-jre.zip` — unzip and double-click `JCSVEditor.command`

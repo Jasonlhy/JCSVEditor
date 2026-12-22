@@ -153,17 +153,9 @@ jobs:
           path: dist/*.zip
 
   build-macos-with-jre:
-    name: Build macOS ${{ matrix.arch }} Standalone (Embedded JRE)
+    name: Build macOS Standalone (Embedded JRE — Intel & Apple Silicon via Rosetta 2)
     needs: prepare-and-build-no-jre
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-latest
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel
 
     steps:
       - name: Download built JAR
@@ -178,11 +170,10 @@ jobs:
           distribution: temurin
           java-version: ${{ env.JAVA_RELEASE_VERSION }}
 
-      - name: Package macOS .app with embedded JRE and create DMG
+      - name: Package macOS .app with embedded JRE, ad-hoc sign, and create DMG
         shell: bash
         env:
           APP_VER: ${{ needs.prepare-and-build-no-jre.outputs.app_version }}
-          ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p out dmg-stage dist
 
@@ -202,11 +193,19 @@ jobs:
 
           test -d out/JCSVEditor.app
 
+          # Smoke-test the bundled Java runtime inside the .app bundle
+          out/JCSVEditor.app/Contents/runtime/Contents/Home/bin/java -version
+
+          # Ad-hoc sign the bundle deeply so Apple Silicon Macs running via Rosetta 2
+          # pass macOS code-signature integrity checks cleanly.
+          codesign --force --deep --sign - out/JCSVEditor.app
+          codesign --verify --deep --strict --verbose=2 out/JCSVEditor.app
+
           # Stage drag-to-Applications DMG cleanly without Finder AppleScript
           cp -R out/JCSVEditor.app dmg-stage/JCSVEditor.app
           ln -s /Applications dmg-stage/Applications
 
-          DMG_PATH="dist/JCSVEditor-${APP_VER}-macos-${ARCH}-with-jre.dmg"
+          DMG_PATH="dist/JCSVEditor-${APP_VER}-macos-with-jre.dmg"
           hdiutil create \
             -volname "JCSVEditor ${APP_VER}" \
             -srcfolder dmg-stage \
@@ -219,7 +218,7 @@ jobs:
       - name: Upload macOS Standalone asset
         uses: actions/upload-artifact@v7
         with:
-          name: release-macos-${{ matrix.arch }}-jre
+          name: release-macos-jre
           path: dist/*.dmg
 
   publish-github-release:
@@ -262,22 +261,22 @@ jobs:
 
           ## Downloads
 
-          ### 1. Standalone (Includes Embedded Java Runtime — No Java install required)
+          ### 1. Standalone (Includes Embedded Java 21 Runtime — No Java install required)
           | Platform | Download | How to Run |
           | --- | --- | --- |
           | **Windows (x64)** | \`JCSVEditor-${APP_VER}-windows-x64-with-jre.zip\` | Unzip and double-click \`JCSVEditor.exe\` |
-          | **macOS (Apple Silicon / M1–M4)** | \`JCSVEditor-${APP_VER}-macos-arm64-with-jre.dmg\` | Open DMG and drag \`JCSVEditor.app\` to **Applications** |
-          | **macOS (Intel)** | \`JCSVEditor-${APP_VER}-macos-x64-with-jre.dmg\` | Open DMG and drag \`JCSVEditor.app\` to **Applications** |
+          | **macOS (Intel & Apple Silicon M1–M4)** | \`JCSVEditor-${APP_VER}-macos-with-jre.dmg\` | Open DMG and drag \`JCSVEditor.app\` to **Applications** *(runs natively on Intel Macs and via Rosetta 2 on Apple Silicon Macs)* |
 
           ### 2. Lightweight (Requires Java 17+ already installed)
           | Platform | Download | How to Run |
           | --- | --- | --- |
           | **Windows** | \`JCSVEditor-${APP_VER}-windows-no-jre.zip\` | Unzip and double-click \`JCSVEditor.bat\` |
-          | **macOS** | \`JCSVEditor-${APP_VER}-macos-no-jre.zip\` | Unzip and double-click \`JCSVEditor.command\` |
+          | **macOS (Intel & Apple Silicon native)** | \`JCSVEditor-${APP_VER}-macos-no-jre.zip\` | Unzip and double-click \`JCSVEditor.command\` |
           | **Cross-Platform JAR** | \`JCSVEditor-${APP_VER}.jar\` | Run \`java -jar JCSVEditor-${APP_VER}.jar\` |
 
-          ### First-Launch Notes (Unsigned Open-Source Builds)
-          - **macOS Gatekeeper**: On first launch, right-click \`JCSVEditor.app\` (or \`JCSVEditor.command\`) and choose **Open**, or run \`xattr -cr /Applications/JCSVEditor.app\`.
+          ### First-Launch Notes
+          - **macOS (Apple Silicon M1–M4)**: The standalone \`.dmg\` runs via Rosetta 2. If Rosetta 2 is not yet installed, macOS will prompt automatically (or run \`softwareupdate --install-rosetta --agree-to-license\`). If you already have an ARM64 JDK 17+ installed, you can also use \`macos-no-jre.zip\` to run natively on Apple Silicon.
+          - **macOS Gatekeeper (unsigned open-source build)**: On first launch, right-click \`JCSVEditor.app\` (or \`JCSVEditor.command\`) and choose **Open**, or run \`xattr -cr /Applications/JCSVEditor.app\`.
           - **Windows SmartScreen**: If prompted, click **More info → Run anyway**.
 
           See \`SHA256SUMS.txt\` for file checksums and [docs/USER_MANUAL.md](https://github.com/${{ github.repository }}/blob/${TAG}/docs/USER_MANUAL.md) for the User Manual.
