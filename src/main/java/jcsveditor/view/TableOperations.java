@@ -5,7 +5,8 @@ import javax.swing.JTable;
 import java.awt.Component;
 
 /**
- * Encapsulates table editing operations with consistent validation and read-only checks.
+ * Encapsulates table editing operations with consistent validation, read-only checks,
+ * and active SQL query result guards.
  */
 final class TableOperations {
     private final ContentPanel contentPanel;
@@ -53,7 +54,7 @@ final class TableOperations {
             return;
         }
         int[] rows = ctx.table().getSelectedRows();
-        int idx = rows.length > 0 ? rows[0] : 0;
+        int idx = rows.length > 0 ? ctx.table().convertRowIndexToModel(rows[0]) : 0;
         int count = rows.length > 0 ? rows.length : 1;
         ctx.model().addRowBefore(idx, count);
     }
@@ -68,7 +69,9 @@ final class TableOperations {
             return;
         }
         int[] rows = ctx.table().getSelectedRows();
-        int idx = rows.length > 0 ? rows[rows.length - 1] : ctx.table().getRowCount() - 1;
+        int idx = rows.length > 0
+                ? ctx.table().convertRowIndexToModel(rows[rows.length - 1])
+                : ctx.model().getRowCount() - 1;
         int count = rows.length > 0 ? rows.length : 1;
         ctx.model().addRowAfter(idx, count);
     }
@@ -87,7 +90,8 @@ final class TableOperations {
             JOptionPane.showMessageDialog(contentPanel, "Cannot remove all rows.");
             return;
         }
-        ctx.model().removeRow(rows[0], rows.length);
+        int modelRow = ctx.table().convertRowIndexToModel(rows[0]);
+        ctx.model().removeRow(modelRow, rows.length);
     }
 
     void removeColumn() {
@@ -118,7 +122,13 @@ final class TableOperations {
             JOptionPane.showMessageDialog(contentPanel, "Please select some cells to clear.");
             return;
         }
-        ctx.model().clearCell(rows[0], cols[0], rows[rows.length - 1], cols[cols.length - 1]);
+        for (int viewRow : rows) {
+            int modelRow = ctx.table().convertRowIndexToModel(viewRow);
+            for (int viewCol : cols) {
+                int modelCol = ctx.table().convertColumnIndexToModel(viewCol);
+                ctx.model().setValueAt("", modelRow, modelCol);
+            }
+        }
     }
 
     void resetCells() {
@@ -131,6 +141,15 @@ final class TableOperations {
     }
 
     private EditableTable requireEditableTable() {
+        TabularWorkspacePanel workspace = contentPanel.getSelectedWorkspace();
+        if (workspace != null && workspace.isQueryResultActive()) {
+            JOptionPane.showMessageDialog(
+                    contentPanel,
+                    "Editing is disabled while viewing a SQL query result. Click Reset in the query bar first.",
+                    "Query Result View",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return null;
+        }
         Component selected = contentPanel.getSelectedComponent();
         if (!(selected instanceof JTable table) || !(table.getModel() instanceof CSVTableModel model)) {
             JOptionPane.showMessageDialog(contentPanel, "This action is only available for tabular files.");
@@ -139,7 +158,7 @@ final class TableOperations {
         if (model.isReadOnly()) {
             JOptionPane.showMessageDialog(
                     contentPanel,
-                    "This file is read-only (e.g. Parquet). Use File -> Save As... to export as CSV.",
+                    "This file is read-only (e.g. Parquet). Use File -> Save As... or Export CSV to save as CSV.",
                     "Read-Only File",
                     JOptionPane.INFORMATION_MESSAGE);
             return null;

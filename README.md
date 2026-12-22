@@ -6,21 +6,24 @@ Built to avoid common spreadsheet frustrations (such as silently stripping leadi
 
 ## Features
 
+- **VS Code Data Wrangler-style Interface**:
+  - Multi-layer column headers showing column name, sort direction, data type badge, distinct/missing counts, and a color-coded completeness fill bar.
+  - Collapsible **Data Inspector** sidebar with dataset overview, per-column statistical profiles (missing %, distinct count, min/max/mean/median/std dev), numeric histograms, and top-value frequency bar charts.
+  - Row index gutter, instant case-insensitive row filtering, numeric-aware column sorting, and **Light / Dark** FlatLaf themes (**View → Dark Theme / Light Theme**).
+- **Apache Parquet Inspection (Metadata, Schema & SQL Query)**:
+  - Open `.parquet` files directly from the File Explorer, **File → Open**, or the command line — no Hadoop cluster or `winutils.exe` required.
+  - **Metadata tab**: file size, total rows, row group count, `created_by`, compressed/uncompressed sizes, compression ratio, key-value footer metadata, and per-row-group codec/size breakdown.
+  - **Schema tab**: structured table of physical types, logical types, repetition levels, max def/rep levels, compression, encodings, plus copyable raw Parquet schema definition.
+  - **SQL Query bar** (`Ctrl+Q` / `Ctrl+Enter`): run read-only ANSI SQL (`SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, `LIMIT`, `WITH` CTEs, aggregations) against `data` (or the file's table alias), or type a bare `WHERE` predicate shorthand (e.g. `salary > 120000 AND active = true`).
+  - Supports `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `ZSTD`, `LZ4`, and `LZ4_RAW` compression, primitive & logical types (`STRING`, `DATE`, `TIME`, `TIMESTAMP`, `DECIMAL`, `UUID`), legacy `INT96` timestamps, and nested structs/lists/maps.
+  - Export any Parquet file or SQL query result to CSV using **Export CSV** or **File → Save As**.
 - **CSV editing**:
   - Displays raw cell text without auto-formatting (preserves leading zeros like `00101`).
   - Supports UTF-8 (with or without BOM), GBK, Big5, ISO-8859-1, and UTF-16 encodings.
   - Supports RFC 4180 quoted values, escaped quotes (`""`), embedded line breaks, and Windows (`\r\n`), Unix (`\n`), and legacy Mac (`\r`) line endings.
-  - Insert/remove rows and columns, clear cell ranges, and refresh files from disk without locking them.
-- **Apache Parquet viewing**:
-  - Open `.parquet` files directly from the File Explorer, **File → Open**, or the command line — no Hadoop cluster or `winutils.exe` required.
-  - Displays Parquet schema column names in the table header.
-  - Supports `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `ZSTD`, `LZ4`, and `LZ4_RAW` compression.
-  - Formats primitive types, logical types (`STRING`, `DATE`, `TIME`, `TIMESTAMP`, `DECIMAL`, `UUID`), legacy `INT96` timestamps, and nested structs/lists/maps.
-  - Export any open Parquet file to CSV using **File → Save As**.
+  - Insert/remove rows and columns, clear cell ranges, run SQL queries, profile columns, and refresh files from disk without locking them.
 - **Plain text editing**:
   - Open, edit, and save `.txt` files.
-- **Workspace**:
-  - Built-in File Explorer sidebar, Opened Files list, Tab View / Internal Frame View switcher, and status bar with row/column counts.
 
 ## Requirements
 

@@ -1,5 +1,6 @@
 package jcsveditor;
 
+import com.formdev.flatlaf.FlatLightLaf;
 import jcsveditor.view.MainFrame;
 
 import javax.swing.SwingUtilities;
@@ -8,7 +9,7 @@ import java.nio.file.Path;
 
 /**
  * Application entry point for JCSVEditor.
- * Optional command-line arguments are opened immediately as initial tabs.
+ * Initializes FlatLaf for a modern Data Wrangler-style UI and opens any files passed as CLI arguments.
  */
 public final class Main {
     private Main() {
@@ -17,9 +18,13 @@ public final class Main {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             try {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                FlatLightLaf.setup();
             } catch (Exception ignored) {
-                // Fall back to default Swing look and feel
+                try {
+                    UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+                } catch (Exception ignoredFallback) {
+                    // Fall back to default Swing look and feel
+                }
             }
 
             MainFrame frame = new MainFrame();

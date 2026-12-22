@@ -4,10 +4,10 @@ Guide for AI coding agents and human contributors working on **JCSVEditor**.
 
 ## Project Summary
 
-JCSVEditor is a lightweight Java Swing desktop viewer and editor for:
-- **CSV** (`.csv`) — read and edit raw text (preserves leading zeros, supports UTF-8/GBK/Big5, handles UTF-8 BOM and multiline quoted fields)
+JCSVEditor is a lightweight Java Swing desktop viewer, editor, and VS Code Data Wrangler-style data explorer for:
+- **CSV** (`.csv`) — read and edit raw text (preserves leading zeros, supports UTF-8/GBK/Big5, handles UTF-8 BOM and multiline quoted fields), plus column profiling, instant filter/sort, and SQL querying
 - **Plain Text** (`.txt`) — read and edit
-- **Apache Parquet** (`.parquet`) — read-only inspection with schema column headers, logical type formatting, nested type display, and export to CSV via **Save As**
+- **Apache Parquet** (`.parquet`) — read-only inspection with Data Wrangler column profiles, full **Metadata** (file stats, key-value pairs, row groups), **Schema** (structured table + raw schema tree), interactive **ANSI SQL Query** bar, and export to CSV
 
 ## Requirements & Commands
 
@@ -34,11 +34,13 @@ All Java code lives under the `jcsveditor` root package (never add classes to th
 
 | Package / Path | Responsibility | Key Types |
 | --- | --- | --- |
-| `jcsveditor` | Application entry point | `Main` |
-| `jcsveditor.model` | Pure, Swing-free domain models and typed event store | `DocumentType`, `TabularData`, `OpenDocument`, `DocumentStore`, `DocumentEvent`, `DocumentStoreListener` |
+| `jcsveditor` | Application entry point (FlatLaf setup & CLI args) | `Main` |
+| `jcsveditor.model` | Pure, Swing-free domain models and typed event store | `DocumentType`, `TabularData`, `ColumnSchema`, `ParquetMetadataInfo`, `RowGroupInfo`, `OpenDocument`, `DocumentStore`, `DocumentEvent`, `DocumentStoreListener` |
 | `jcsveditor.parser` | Streaming RFC 4180 CSV tokenizer & parser | `CSVTokenizer`, `CSVParser`, `CSVParseException` |
-| `jcsveditor.io` | Format readers/writers and Parquet codec layer | `DocumentIO`, `CsvFileIO`, `TextFileIO`, `ParquetFileIO`, `ParquetValueFormatter`, `LocalCompressionCodecFactory` |
-| `jcsveditor.view` | Modular Swing UI components | `MainFrame`, `ContentPanel`, `SidebarPanel`, `FileExplorerPanel`, `OpenFilesPanel`, `CSVTable`, `CSVTableModel`, `TableOperations`, `AboutDialog`, `IconLoader` |
+| `jcsveditor.io` | Format readers/writers, Parquet metadata/schema extraction, codec layer | `DocumentIO`, `CsvFileIO`, `TextFileIO`, `ParquetFileIO`, `ParquetValueFormatter`, `LocalCompressionCodecFactory` |
+| `jcsveditor.analytics` | Data Wrangler column profiling, type inference, numeric stats & histograms | `DataProfiler`, `DatasetProfile`, `ColumnProfile` |
+| `jcsveditor.query` | Read-only in-memory H2 ANSI SQL query engine (`data` + file alias + WHERE shorthand) | `TabularQueryEngine`, `QueryResult`, `QueryException` |
+| `jcsveditor.view` | Modular Swing UI & Data Wrangler workspace components | `MainFrame`, `ContentPanel`, `TabularWorkspacePanel`, `InspectorPanel`, `QueryBarPanel`, `WranglerHeaderRenderer`, `DistributionChartPanel`, `RowNumberHeader`, `SidebarPanel`, `FileExplorerPanel`, `OpenFilesPanel`, `CSVTable`, `CSVTableModel`, `TableOperations`, `AboutDialog`, `IconLoader` |
 | `src/main/resources/icons/` | Bundled UI icons loaded via classpath (`IconLoader`) | lowercase filenames (`csv.png`, `txt.png`, `parquet.png`, etc.) |
 | `sample/` | Sample CSV and Parquet fixtures used in manual and automated tests | `utf8_nobom.csv`, `utf8_bom.csv`, `utf8_multiple_line.csv`, `gbk.csv`, `big5.csv`, `employees.parquet` |
 
@@ -48,16 +50,18 @@ All Java code lives under the `jcsveditor` root package (never add classes to th
    - `ParquetFileIO` reads local files via `LocalInputFile` + `PlainParquetConfiguration` + `LocalCompressionCodecFactory` with `withUseHadoopVectoredIo(false)`.
    - `hadoop-common` and `hadoop-mapreduce-client-core` in `pom.xml` have all transitive dependencies excluded (`*:*`) so they only satisfy `parquet-hadoop` bytecode signatures.
    - **Never** instantiate `org.apache.hadoop.conf.Configuration`, `HadoopInputFile`, or Hadoop `CodecFactory` — doing so will fail at runtime and break Windows/Java 17+ portability.
-2. **UI decoupled from models and I/O**:
-   - Keep `jcsveditor.model`, `jcsveditor.parser`, and `jcsveditor.io` free of Swing dialogs (`JOptionPane`, `JFrame`, etc.) so everything can be unit-tested headlessly.
+2. **UI decoupled from models, I/O, analytics, and query**:
+   - Keep `jcsveditor.model`, `jcsveditor.parser`, `jcsveditor.io`, `jcsveditor.analytics`, and `jcsveditor.query` free of Swing dialogs (`JOptionPane`, `JFrame`, etc.) so everything can be unit-tested headlessly.
    - `CSVTableModel` must also stay dialog-free and headless-testable.
-3. **Classpath assets only**:
+3. **Read-only SQL query safety**:
+   - `TabularQueryEngine` runs against a fresh private in-memory H2 database per query and explicitly blocks DDL/DML, multi-statement batches, and H2 filesystem functions (`CSVREAD`, `FILE_READ`, etc.). Keep these guards intact.
+4. **Classpath assets only**:
    - Load all icons through `IconLoader.load("name.ext")` from `src/main/resources/icons/` using lowercase filenames. Never use relative filesystem paths like `./graph/...`.
-4. **Strict compiler cleanliness**:
+5. **Strict compiler cleanliness**:
    - `pom.xml` compiles with `-Xlint:all -Xlint:-serial` and `--release 17`.
    - Do not use deprecated APIs (e.g. `java.util.Observable`/`Observer`, `new Boolean(...)`, `BytesInput.toByteArray()`).
    - Keep Swing subclasses (`JFrame`, `JPanel`, `JDialog`, `JTable`, `JTabbedPane`) `final` unless explicitly designed for subclassing, to avoid JDK 21+ `this-escape` warnings.
-5. **Headless testing**:
+6. **Headless testing**:
    - `maven-surefire-plugin` runs with `-Djava.awt.headless=true`. All tests must pass without an X11/display server.
 
 ## Common Maintenance Recipes

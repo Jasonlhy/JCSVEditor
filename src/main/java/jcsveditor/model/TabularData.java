@@ -6,16 +6,20 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Immutable tabular dataset read from CSV or Parquet files.
+ * Immutable tabular dataset read from CSV, Parquet, or SQL query results.
  *
  * @param columnNames       optional explicit column header names (empty when columns should use spreadsheet letters A, B, C...)
  * @param rows              table rows, normalized to a uniform column count
- * @param hasExplicitHeader {@code true} when {@code columnNames} came from a schema or header (e.g. Parquet)
+ * @param hasExplicitHeader {@code true} when {@code columnNames} came from a schema, query result, or explicit header
+ * @param columnSchemas     optional per-column schema metadata (empty if unavailable)
+ * @param parquetMetadata   optional Parquet file metadata (non-null for Parquet files)
  */
 public record TabularData(
         List<String> columnNames,
         List<List<String>> rows,
-        boolean hasExplicitHeader
+        boolean hasExplicitHeader,
+        List<ColumnSchema> columnSchemas,
+        ParquetMetadataInfo parquetMetadata
 ) {
     public TabularData {
         Objects.requireNonNull(columnNames, "columnNames must not be null");
@@ -42,6 +46,11 @@ public record TabularData(
 
         columnNames = Collections.unmodifiableList(normalizedHeaders);
         rows = Collections.unmodifiableList(normalizedRows);
+        columnSchemas = List.copyOf(Objects.requireNonNullElse(columnSchemas, List.of()));
+    }
+
+    public TabularData(List<String> columnNames, List<List<String>> rows, boolean hasExplicitHeader) {
+        this(columnNames, rows, hasExplicitHeader, List.of(), null);
     }
 
     public int rowCount() {
@@ -95,6 +104,18 @@ public record TabularData(
 
     public static TabularData withHeaders(List<String> columnNames, List<List<String>> rows) {
         return new TabularData(columnNames, rows, true);
+    }
+
+    public static TabularData withParquetMetadata(
+            List<String> columnNames,
+            List<List<String>> rows,
+            ParquetMetadataInfo metadata) {
+        return new TabularData(
+                columnNames,
+                rows,
+                true,
+                metadata != null ? metadata.columns() : List.of(),
+                metadata);
     }
 
     public static TabularData empty(int rowCount, int columnCount) {

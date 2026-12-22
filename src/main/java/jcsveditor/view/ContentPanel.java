@@ -33,7 +33,8 @@ import java.util.List;
 
 /**
  * Main document workspace supporting both Tab View and Internal Frame View.
- * Renders CSV, plain text, and read-only Apache Parquet documents.
+ * Tabular documents (CSV and Apache Parquet) are hosted inside a Data Wrangler-style
+ * {@link TabularWorkspacePanel}; plain text documents open in a {@link JTextPane}.
  */
 public final class ContentPanel extends JPanel implements DocumentStoreListener {
 
@@ -54,7 +55,7 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
     }
 
     private static final int MAX_AUTO_WIDTH_SAMPLE_ROWS = 200;
-    private static final int MIN_COLUMN_WIDTH = 60;
+    private static final int MIN_COLUMN_WIDTH = 96;
     private static final int MAX_COLUMN_WIDTH = 400;
 
     private final JPanel cardPanel;
@@ -67,6 +68,7 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
     private int cascadeX = 0;
     private int cascadeY = 0;
     private Runnable onSelectionChanged = () -> {};
+    private Runnable onExportCsvRequested = () -> {};
 
     public ContentPanel(DocumentStore store) {
         this.store = store;
@@ -87,6 +89,10 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
 
     public void setOnSelectionChanged(Runnable listener) {
         this.onSelectionChanged = listener != null ? listener : () -> {};
+    }
+
+    public void setOnExportCsvRequested(Runnable listener) {
+        this.onExportCsvRequested = listener != null ? listener : () -> {};
     }
 
     public JTabbedPane getTabbedPane() {
@@ -131,21 +137,41 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
         onSelectionChanged.run();
     }
 
-    public Component getSelectedComponent() {
-        int index = getSelectedIndex();
-        if (index < 0 || index >= tabbedPane.getTabCount()) {
-            return null;
-        }
-        return getComponentAt(index);
-    }
-
+    /**
+     * Returns the primary editor/viewer component at {@code index}:
+     * {@link CSVTable} for tabular documents or {@link JTextPane} for plain text.
+     */
     public Component getComponentAt(int index) {
         if (index < 0 || index >= tabbedPane.getTabCount()) {
             return null;
         }
-        JScrollPane scrollPane = (JScrollPane) tabbedPane.getComponentAt(index);
-        JViewport viewport = scrollPane.getViewport();
-        return viewport != null ? viewport.getView() : null;
+        Component tab = tabbedPane.getComponentAt(index);
+        if (tab instanceof TabularWorkspacePanel workspace) {
+            return workspace.getTable();
+        }
+        if (tab instanceof JScrollPane scrollPane) {
+            JViewport viewport = scrollPane.getViewport();
+            return viewport != null ? viewport.getView() : null;
+        }
+        return tab;
+    }
+
+    public Component getSelectedComponent() {
+        int index = getSelectedIndex();
+        return index >= 0 ? getComponentAt(index) : null;
+    }
+
+    public TabularWorkspacePanel getWorkspaceAt(int index) {
+        if (index < 0 || index >= tabbedPane.getTabCount()) {
+            return null;
+        }
+        Component tab = tabbedPane.getComponentAt(index);
+        return tab instanceof TabularWorkspacePanel workspace ? workspace : null;
+    }
+
+    public TabularWorkspacePanel getSelectedWorkspace() {
+        int index = getSelectedIndex();
+        return index >= 0 ? getWorkspaceAt(index) : null;
     }
 
     public List<Component> getAllComponents() {
@@ -170,7 +196,7 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
     }
 
     private void addDocumentView(OpenDocument doc) {
-        Component tabComponent;
+        Component tabRoot;
         Component frameComponent;
 
         try {
@@ -184,16 +210,22 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
                 } catch (BadLocationException ex) {
                     throw new IOException("Failed to populate text view", ex);
                 }
-                tabComponent = new JTextPane(styledDoc);
-                frameComponent = new JTextPane(styledDoc);
+                tabRoot = new JScrollPane(
+                        new JTextPane(styledDoc),
+                        JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                        JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+                frameComponent = new JScrollPane(new JTextPane(styledDoc));
             } else {
-                CSVTableModel model = loadTableModel(doc);
-                CSVTable tabTable = new CSVTable(model);
+                TabularData data = loadTabularData(doc);
+                CSVTableModel model = new CSVTableModel(data, doc.readOnly());
+                TabularWorkspacePanel workspace = new TabularWorkspacePanel(
+                        doc, data, model, () -> onExportCsvRequested.run());
+                workspace.setOnStateChanged(() -> onSelectionChanged.run());
+                tabRoot = workspace;
+
                 CSVTable frameTable = new CSVTable(model);
-                resizeColumnWidths(tabTable);
                 resizeColumnWidths(frameTable);
-                tabComponent = tabTable;
-                frameComponent = frameTable;
+                frameComponent = new JScrollPane(frameTable);
             }
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(
@@ -201,21 +233,21 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
                     "Failed to open " + doc.fileName() + ":\n" + ex.getMessage(),
                     "Open Error",
                     JOptionPane.ERROR_MESSAGE);
-            // Fall back to empty read-only/blank placeholder matching type so store and tabs stay aligned
             if (doc.type() == DocumentType.TEXT) {
                 DefaultStyledDocument emptyDoc = new DefaultStyledDocument();
-                tabComponent = new JTextPane(emptyDoc);
-                frameComponent = new JTextPane(emptyDoc);
+                tabRoot = new JScrollPane(new JTextPane(emptyDoc));
+                frameComponent = new JScrollPane(new JTextPane(emptyDoc));
             } else {
-                CSVTableModel emptyModel = new CSVTableModel(TabularData.empty(0, 0), doc.readOnly());
-                tabComponent = new CSVTable(emptyModel);
-                frameComponent = new CSVTable(emptyModel);
+                TabularData emptyData = TabularData.empty(0, 0);
+                CSVTableModel emptyModel = new CSVTableModel(emptyData, doc.readOnly());
+                tabRoot = new TabularWorkspacePanel(doc, emptyData, emptyModel, () -> onExportCsvRequested.run());
+                frameComponent = new JScrollPane(new CSVTable(emptyModel));
             }
         }
 
         JInternalFrame internalFrame = new JInternalFrame(doc.displayName(), true, false, true, true);
-        internalFrame.add(new JScrollPane(frameComponent));
-        internalFrame.setSize(520, 420);
+        internalFrame.add(frameComponent);
+        internalFrame.setSize(600, 440);
         internalFrame.setLocation(cascadeX, cascadeY);
         cascadeX += 24;
         cascadeY += 24;
@@ -229,21 +261,16 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
         internalFrame.setVisible(true);
         internalFrames.add(internalFrame);
 
-        JScrollPane tabScroll = new JScrollPane(
-                tabComponent,
-                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
-                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
-        tabbedPane.addTab(doc.displayName(), tabScroll);
+        tabbedPane.addTab(doc.displayName(), tabRoot);
         tabbedPane.setSelectedIndex(tabbedPane.getTabCount() - 1);
     }
 
-    private CSVTableModel loadTableModel(OpenDocument doc) throws IOException {
+    private TabularData loadTabularData(OpenDocument doc) throws IOException {
         if (!doc.backedByFile() || !Files.exists(doc.path())) {
             int[] dims = promptForGridDimensions();
-            return new CSVTableModel(TabularData.empty(dims[0], dims[1]), false);
+            return TabularData.empty(dims[0], dims[1]);
         }
-        TabularData data = DocumentIO.readTabular(doc.path(), doc.type(), doc.charset());
-        return new CSVTableModel(data, doc.readOnly());
+        return DocumentIO.readTabular(doc.path(), doc.type(), doc.charset());
     }
 
     public int[] promptForGridDimensions() {
@@ -305,16 +332,16 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
         if (index < 0 || index >= tabbedPane.getTabCount() || !doc.backedByFile()) {
             return;
         }
-        Component comp = getComponentAt(index);
         try {
-            if (doc.type() == DocumentType.TEXT && comp instanceof JTextPane textPane) {
+            if (doc.type() == DocumentType.TEXT && getComponentAt(index) instanceof JTextPane textPane) {
                 String text = DocumentIO.readText(doc.path(), doc.charset());
                 textPane.setText(text);
-            } else if (doc.type().isTabular() && comp instanceof JTable table
-                    && table.getModel() instanceof CSVTableModel model) {
-                TabularData refreshed = DocumentIO.readTabular(doc.path(), doc.type(), doc.charset());
-                model.replaceData(refreshed);
-                resizeColumnWidths(table);
+            } else if (doc.type().isTabular()) {
+                TabularWorkspacePanel workspace = getWorkspaceAt(index);
+                if (workspace != null) {
+                    TabularData refreshed = DocumentIO.readTabular(doc.path(), doc.type(), doc.charset());
+                    workspace.refreshData(refreshed);
+                }
             }
         } catch (IOException ex) {
             JOptionPane.showMessageDialog(
@@ -339,13 +366,13 @@ public final class ContentPanel extends JPanel implements DocumentStoreListener 
             if (headerRenderer != null) {
                 Component headerComp = headerRenderer.getTableCellRendererComponent(
                         table, column.getHeaderValue(), false, false, -1, col);
-                width = Math.max(width, headerComp.getPreferredSize().width + 16);
+                width = Math.max(width, headerComp.getPreferredSize().width + 20);
             }
 
             for (int row = 0; row < sampleRows; row++) {
                 TableCellRenderer renderer = table.getCellRenderer(row, col);
                 Component comp = table.prepareRenderer(renderer, row, col);
-                width = Math.max(width, comp.getPreferredSize().width + 12);
+                width = Math.max(width, comp.getPreferredSize().width + 16);
                 if (width >= MAX_COLUMN_WIDTH) {
                     width = MAX_COLUMN_WIDTH;
                     break;

@@ -37,10 +37,10 @@ public final class AboutDialog extends JDialog {
                 "JCSVEditor\nCopyright (c) Jason Liu",
                 new Font(Font.SANS_SERIF, Font.BOLD, 13));
         JTextArea description = createReadOnlyTextArea(
-                "Lightweight desktop viewer and editor for:\n"
-                        + "- CSV files (read & edit, UTF-8/GBK/Big5)\n"
-                        + "- Plain text files (read & edit)\n"
-                        + "- Apache Parquet files (read & export to CSV)\n\n"
+                "Data Wrangler-style desktop viewer and editor for:\n"
+                        + "- CSV files (read, edit, profile, filter & SQL query)\n"
+                        + "- Apache Parquet files (data, metadata, schema, SQL query & CSV export)\n"
+                        + "- Plain text files (read & edit)\n\n"
                         + "Requires Java 17 or newer.",
                 new Font(Font.SANS_SERIF, Font.PLAIN, 12));
 

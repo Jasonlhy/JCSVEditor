@@ -209,4 +209,35 @@ class ParquetFileIOTest {
         assertEquals(List.of("00101", "Alice Chen (陳愛麗)", "Engineering", "2022-03-15", "125000.50", "true"), data.rows().get(0));
         assertEquals(List.of("00103", "Carol Wong", "", "2024-01-10", "", "false"), data.rows().get(2));
     }
+
+    @Test
+    void extractsFullParquetMetadataSchemaAndRowGroups() throws IOException {
+        Path sample = Path.of("sample/employees.parquet");
+        var meta = ParquetFileIO.readMetadata(sample);
+
+        assertTrue(meta.fileSizeBytes() > 0);
+        assertEquals(3L, meta.totalRows());
+        assertEquals(1, meta.rowGroupCount());
+        assertEquals(6, meta.columns().size());
+        assertEquals("JCSVEditor", meta.keyValueMetadata().get("created_by"));
+        assertTrue(meta.rawSchemaText().contains("message employees"));
+
+        var salaryCol = meta.columns().get(4);
+        assertEquals("salary", salaryCol.name());
+        assertEquals("DECIMAL(10,2)", salaryCol.displayType());
+        assertEquals("INT64", salaryCol.physicalType());
+        assertEquals("OPTIONAL", salaryCol.repetition());
+        assertEquals("SNAPPY", salaryCol.compression());
+
+        var rg0 = meta.rowGroups().get(0);
+        assertEquals(0, rg0.index());
+        assertEquals(3L, rg0.rowCount());
+        assertTrue(rg0.compressedBytes() > 0);
+        assertTrue(rg0.codecs().contains("SNAPPY"));
+
+        // Also verify ParquetFileIO.read attaches identical metadata
+        TabularData full = ParquetFileIO.read(sample);
+        assertEquals(meta, full.parquetMetadata());
+        assertEquals(meta.columns(), full.columnSchemas());
+    }
 }

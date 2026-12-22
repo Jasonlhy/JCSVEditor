@@ -1,5 +1,7 @@
 package jcsveditor.view;
 
+import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLightLaf;
 import jcsveditor.io.DocumentIO;
 import jcsveditor.model.DocumentStore;
 import jcsveditor.model.DocumentType;
@@ -26,6 +28,8 @@ import javax.swing.JTextPane;
 import javax.swing.JToggleButton;
 import javax.swing.JToolBar;
 import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.StyledEditorKit;
 import java.awt.BorderLayout;
@@ -42,7 +46,8 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Main application window for JCSVEditor.
+ * Main application window for JCSVEditor with Data Wrangler workspace controls,
+ * Parquet Schema/Metadata/Query shortcuts, and Light/Dark theme switching.
  */
 public final class MainFrame extends JFrame {
 
@@ -70,7 +75,7 @@ public final class MainFrame extends JFrame {
     private boolean showToolbarText = false;
 
     public MainFrame() {
-        super("JCSVEditor");
+        super("JCSVEditor — Data Wrangler");
 
         this.contentPanel = new ContentPanel(store);
         this.sidebarPanel = new SidebarPanel(store, this::openFile);
@@ -101,7 +106,7 @@ public final class MainFrame extends JFrame {
                 KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcutMask), this::promptOpenFile);
         Action saveAction = action("Save", "save.gif", KeyEvent.VK_S,
                 KeyStroke.getKeyStroke(KeyEvent.VK_S, shortcutMask), this::saveCurrentDocument);
-        Action saveAsAction = action("Save As", "saveas.gif", KeyEvent.VK_A, null, this::saveCurrentDocumentAs);
+        Action saveAsAction = action("Save As / Export CSV", "saveas.gif", KeyEvent.VK_A, null, this::saveCurrentDocumentAs);
         Action saveAllAction = action("Save All", "save_all.png", null, null, this::saveAllDocuments);
         Action closeAction = action("Close", "close.gif", KeyEvent.VK_W,
                 KeyStroke.getKeyStroke(KeyEvent.VK_W, shortcutMask), this::closeCurrentDocument);
@@ -119,6 +124,32 @@ public final class MainFrame extends JFrame {
         Action refreshAction = action("Refresh", null, KeyEvent.VK_R,
                 KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), this::refreshCurrentDocument);
 
+        // View & Data Wrangler actions
+        Action toggleQueryBarAction = action("Toggle SQL Query Bar", null, KeyEvent.VK_Q,
+                KeyStroke.getKeyStroke(KeyEvent.VK_Q, shortcutMask), this::toggleCurrentQueryBar);
+        Action toggleInspectorAction = action("Toggle Inspector Panel", null, KeyEvent.VK_I,
+                KeyStroke.getKeyStroke(KeyEvent.VK_I, shortcutMask), this::toggleCurrentInspector);
+        Action showSummaryAction = action("Column Summary & Profiles", null, null, null, () -> {
+            TabularWorkspacePanel ws = contentPanel.getSelectedWorkspace();
+            if (ws != null) {
+                ws.openInspectorTabSummary();
+            }
+        });
+        Action showSchemaAction = action("Inspect Schema", null, null, null, () -> {
+            TabularWorkspacePanel ws = contentPanel.getSelectedWorkspace();
+            if (ws != null) {
+                ws.openInspectorTabSchema();
+            }
+        });
+        Action showMetadataAction = action("Inspect Parquet Metadata", null, null, null, () -> {
+            TabularWorkspacePanel ws = contentPanel.getSelectedWorkspace();
+            if (ws != null) {
+                ws.openInspectorTabMetadata();
+            }
+        });
+        Action lightThemeAction = action("Light Theme", null, null, null, () -> applyTheme(false));
+        Action darkThemeAction = action("Dark Theme", null, null, null, () -> applyTheme(true));
+
         // Help actions
         Action toggleTextAction = action("Show Toolbar Labels", "text.gif", KeyEvent.VK_T, null, this::toggleToolbarLabels);
         Action aboutAction = action("About", "about.gif", KeyEvent.VK_H, null, () -> aboutDialog.setVisible(true));
@@ -132,7 +163,8 @@ public final class MainFrame extends JFrame {
                 newTxtAction, newCsvAction, openAction, saveAction, saveAsAction, saveAllAction,
                 closeAction, closeAllAction, addUpperRowAction, addLowerRowAction, removeRowAction,
                 addLeftColAction, addRightColAction, removeColAction, clearCellAction, newCellAction,
-                refreshAction, aboutAction));
+                refreshAction, toggleQueryBarAction, toggleInspectorAction, showSummaryAction,
+                showSchemaAction, showMetadataAction, lightThemeAction, darkThemeAction, aboutAction));
 
         this.toolBar = buildToolBar(
                 newCsvAction, newTxtAction, openAction, saveAction, saveAsAction, closeAction,
@@ -141,7 +173,7 @@ public final class MainFrame extends JFrame {
 
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, sidebarPanel, contentPanel);
         splitPane.setOneTouchExpandable(true);
-        splitPane.setDividerLocation(240);
+        splitPane.setDividerLocation(230);
 
         this.statusLabel = new JLabel("Ready — Open a CSV, TXT, or Apache Parquet file.");
         this.statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
@@ -159,10 +191,11 @@ public final class MainFrame extends JFrame {
             }
         });
         contentPanel.setOnSelectionChanged(this::updateStatusBar);
+        contentPanel.setOnExportCsvRequested(this::saveCurrentDocumentAs);
 
         updateToolbarLabels();
         setDefaultCloseOperation(EXIT_ON_CLOSE);
-        setSize(1024, 700);
+        setSize(1240, 780);
         setLocationRelativeTo(null);
     }
 
@@ -199,6 +232,31 @@ public final class MainFrame extends JFrame {
         updateStatusBar();
     }
 
+    private void applyTheme(boolean dark) {
+        try {
+            UIManager.setLookAndFeel(dark ? new FlatDarkLaf() : new FlatLightLaf());
+            SwingUtilities.updateComponentTreeUI(this);
+            SwingUtilities.updateComponentTreeUI(aboutDialog);
+            SwingUtilities.updateComponentTreeUI(fileChooser);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Failed to switch theme: " + ex.getMessage());
+        }
+    }
+
+    private void toggleCurrentQueryBar() {
+        TabularWorkspacePanel ws = contentPanel.getSelectedWorkspace();
+        if (ws != null) {
+            ws.setQueryBarVisible(!ws.isQueryBarVisible());
+        }
+    }
+
+    private void toggleCurrentInspector() {
+        TabularWorkspacePanel ws = contentPanel.getSelectedWorkspace();
+        if (ws != null) {
+            ws.setInspectorVisible(!ws.isInspectorVisible());
+        }
+    }
+
     private Charset selectedCharset() {
         String name = (String) charsetComboBox.getSelectedItem();
         return name != null ? Charset.forName(name) : StandardCharsets.UTF_8;
@@ -211,7 +269,9 @@ public final class MainFrame extends JFrame {
             Action addUpperRowAction, Action addLowerRowAction, Action removeRowAction,
             Action addLeftColAction, Action addRightColAction, Action removeColAction,
             Action clearCellAction, Action newCellAction, Action refreshAction,
-            Action aboutAction) {
+            Action toggleQueryBarAction, Action toggleInspectorAction,
+            Action showSummaryAction, Action showSchemaAction, Action showMetadataAction,
+            Action lightThemeAction, Action darkThemeAction, Action aboutAction) {
 
         JMenuBar menuBar = new JMenuBar();
 
@@ -253,13 +313,25 @@ public final class MainFrame extends JFrame {
         tableMenu.add(new JMenuItem(newCellAction));
         tableMenu.add(new JMenuItem(refreshAction));
 
+        JMenu viewMenu = new JMenu("View");
+        viewMenu.add(new JMenuItem(toggleQueryBarAction));
+        viewMenu.add(new JMenuItem(toggleInspectorAction));
+        viewMenu.addSeparator();
+        viewMenu.add(new JMenuItem(showSummaryAction));
+        viewMenu.add(new JMenuItem(showSchemaAction));
+        viewMenu.add(new JMenuItem(showMetadataAction));
+        viewMenu.addSeparator();
+        viewMenu.add(new JMenuItem(lightThemeAction));
+        viewMenu.add(new JMenuItem(darkThemeAction));
+        viewMenu.addSeparator();
+        viewMenu.add(showToolbarTextMenuItem);
+
         JMenu helpMenu = new JMenu("Help");
-        helpMenu.add(showToolbarTextMenuItem);
-        helpMenu.addSeparator();
         helpMenu.add(new JMenuItem(aboutAction));
 
         menuBar.add(fileMenu);
         menuBar.add(tableMenu);
+        menuBar.add(viewMenu);
         menuBar.add(helpMenu);
         return menuBar;
     }
@@ -372,13 +444,15 @@ public final class MainFrame extends JFrame {
     private boolean saveDocument(int index, boolean forceSaveAs) {
         OpenDocument doc = store.get(index);
         Component component = contentPanel.getComponentAt(index);
+        TabularWorkspacePanel workspace = contentPanel.getWorkspaceAt(index);
 
-        // Parquet files are read-only; saving exports them as CSV via Save As.
+        boolean exportingQuery = workspace != null && workspace.isQueryResultActive();
         boolean exportFromParquet = doc.type() == DocumentType.PARQUET;
-        boolean mustPromptPath = forceSaveAs || !doc.backedByFile() || exportFromParquet;
+        boolean exportOnly = exportFromParquet || exportingQuery;
+        boolean mustPromptPath = forceSaveAs || !doc.backedByFile() || exportOnly;
 
         Path targetPath = doc.path();
-        DocumentType targetType = exportFromParquet ? DocumentType.CSV : doc.type();
+        DocumentType targetType = exportOnly ? DocumentType.CSV : doc.type();
 
         if (mustPromptPath) {
             if (targetType == DocumentType.TEXT) {
@@ -387,8 +461,8 @@ public final class MainFrame extends JFrame {
                 fileChooser.setFileFilter(csvFilter);
             }
 
-            String suggestedName = exportFromParquet
-                    ? stripExtension(doc.fileName()) + ".csv"
+            String suggestedName = exportOnly
+                    ? stripExtension(doc.fileName()) + (exportingQuery ? "_query.csv" : ".csv")
                     : doc.fileName();
             fileChooser.setSelectedFile(new File(suggestedName));
 
@@ -405,7 +479,7 @@ public final class MainFrame extends JFrame {
                 boolean includeHeader = model.hasExplicitColumnNames();
                 DocumentIO.writeCsv(targetPath, model, includeHeader, doc.charset());
             }
-            if (!exportFromParquet) {
+            if (!exportOnly) {
                 store.update(index, doc.withSavedPath(targetPath, targetType));
             }
             updateStatusBar();
@@ -497,6 +571,7 @@ public final class MainFrame extends JFrame {
         }
         OpenDocument doc = store.get(index);
         Component comp = contentPanel.getComponentAt(index);
+        TabularWorkspacePanel ws = contentPanel.getWorkspaceAt(index);
         StringBuilder sb = new StringBuilder();
         sb.append(doc.backedByFile() ? doc.path().toString() : doc.fileName());
         sb.append("  |  Format: ").append(doc.type().name());
@@ -507,8 +582,10 @@ public final class MainFrame extends JFrame {
             sb.append("  |  Rows: ").append(table.getRowCount())
                     .append(", Columns: ").append(table.getColumnCount());
         }
-        if (doc.readOnly()) {
-            sb.append("  |  Read-Only (use Save As to export CSV)");
+        if (ws != null && ws.isQueryResultActive()) {
+            sb.append("  |  SQL Query Result");
+        } else if (doc.readOnly()) {
+            sb.append("  |  Read-Only (use Save As / Export CSV)");
         }
         statusLabel.setText(sb.toString());
     }

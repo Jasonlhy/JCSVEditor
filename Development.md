@@ -20,11 +20,13 @@
 src/
 ├── main/
 │   ├── java/jcsveditor/
-│   │   ├── Main.java                      # Application entry point & CLI file args
-│   │   ├── model/                         # Swing-free models (DocumentType, TabularData, DocumentStore)
+│   │   ├── Main.java                      # Application entry point, FlatLaf setup & CLI args
+│   │   ├── model/                         # Swing-free models (TabularData, ParquetMetadataInfo, ColumnSchema, DocumentStore)
 │   │   ├── parser/                        # Streaming RFC 4180 CSV tokenizer & parser
 │   │   ├── io/                            # CSV, TXT, and zero-Hadoop-runtime Parquet I/O
-│   │   └── view/                          # Modular Swing UI components & actions
+│   │   ├── analytics/                     # Data Wrangler column profiling, numeric stats & histograms
+│   │   ├── query/                         # Read-only in-memory H2 ANSI SQL query engine
+│   │   └── view/                          # Modular Swing UI & Data Wrangler workspace components
 │   └── resources/
 │       └── icons/                         # Bundled classpath icons (lowercase filenames)
 └── test/
