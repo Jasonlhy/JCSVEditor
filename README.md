@@ -34,7 +34,22 @@ Built to avoid common spreadsheet frustrations (such as silently stripping leadi
 - **Java 17 or newer** (tested on JDK 17 and JDK 21)
 - **Maven 3.8+** (for building from source)
 
-## Quick Start
+## Download Prebuilt Releases
+
+Download ready-to-run packages for **Windows** and **macOS** directly from the [GitHub Releases](../../releases) page:
+
+1. **Standalone (Includes Embedded Java Runtime — No Java install required)**:
+   - **Windows (x64)**: `JCSVEditor-<version>-windows-x64-with-jre.zip` — unzip and double-click `JCSVEditor.exe`
+   - **macOS (Apple Silicon / M1–M4)**: `JCSVEditor-<version>-macos-arm64-with-jre.dmg` — open DMG and drag `JCSVEditor.app` to Applications
+   - **macOS (Intel)**: `JCSVEditor-<version>-macos-x64-with-jre.dmg` — open DMG and drag `JCSVEditor.app` to Applications
+2. **Lightweight (Requires Java 17+ already installed)**:
+   - **Windows**: `JCSVEditor-<version>-windows-no-jre.zip` — unzip and double-click `JCSVEditor.bat`
+   - **macOS**: `JCSVEditor-<version>-macos-no-jre.zip` — unzip and double-click `JCSVEditor.command`
+   - **Cross-Platform JAR**: `JCSVEditor-<version>.jar` — run `java -jar JCSVEditor-<version>.jar`
+
+> Maintainers can trigger a new release anytime from **GitHub Actions → Release Build → Run workflow**.
+
+## Quick Start (Build from Source)
 
 ### Build
 

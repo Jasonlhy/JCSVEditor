@@ -1,0 +1,300 @@
+name: Release Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 2.0.0 — creates tag v2.0.0)'
+        required: true
+        default: '2.0.0'
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as a pre-release'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: 'Create GitHub Release as a draft (not published immediately)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  JAVA_RELEASE_VERSION: '21'
+  # Minimal JDK modules required for Swing, FlatLaf, Parquet codecs, H2 SQL, and GBK/Big5 charsets.
+  JLINK_MODULES: 'java.base,java.desktop,java.sql,java.logging,java.naming,java.management,java.instrument,java.xml,jdk.charsets,jdk.unsupported'
+
+jobs:
+  prepare-and-build-no-jre:
+    name: Build JAR & No-JRE Bundles
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      app_version: ${{ steps.ver.outputs.app_version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate & normalize version
+        id: ver
+        shell: bash
+        run: |
+          RAW="${{ inputs.version }}"
+          CLEAN="${RAW#v}"
+          if ! [[ "$CLEAN" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::Version must be numeric MAJOR.MINOR or MAJOR.MINOR.PATCH (e.g. 2.0.0), got: '$RAW'"
+            exit 1
+          fi
+          echo "app_version=$CLEAN" >> "$GITHUB_OUTPUT"
+          echo "tag=v$CLEAN" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK ${{ env.JAVA_RELEASE_VERSION }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_RELEASE_VERSION }}
+          cache: maven
+
+      - name: Build, test, and package uber-JAR
+        run: mvn -B clean verify
+
+      - name: Assemble No-JRE packages (Windows, macOS, Cross-Platform JAR)
+        shell: bash
+        env:
+          APP_VER: ${{ steps.ver.outputs.app_version }}
+        run: |
+          mkdir -p dist/no-jre dist/win-no-jre/JCSVEditor dist/mac-no-jre/JCSVEditor
+
+          # 1. Cross-platform executable JAR
+          cp target/JCSVEditor.jar "dist/no-jre/JCSVEditor-${APP_VER}.jar"
+
+          # 2. Windows No-JRE ZIP (double-clickable JCSVEditor.bat + JAR)
+          cp target/JCSVEditor.jar dist/win-no-jre/JCSVEditor/JCSVEditor.jar
+          cp packaging/windows/JCSVEditor.bat dist/win-no-jre/JCSVEditor/JCSVEditor.bat
+          cp packaging/README-no-jre.txt dist/win-no-jre/JCSVEditor/README.txt
+          (cd dist/win-no-jre && zip -rq "../no-jre/JCSVEditor-${APP_VER}-windows-no-jre.zip" JCSVEditor)
+
+          # 3. macOS No-JRE ZIP (double-clickable JCSVEditor.command + JAR)
+          cp target/JCSVEditor.jar dist/mac-no-jre/JCSVEditor/JCSVEditor.jar
+          cp packaging/macos/JCSVEditor.command dist/mac-no-jre/JCSVEditor/JCSVEditor.command
+          chmod +x dist/mac-no-jre/JCSVEditor/JCSVEditor.command
+          cp packaging/README-no-jre.txt dist/mac-no-jre/JCSVEditor/README.txt
+          (cd dist/mac-no-jre && zip -rq "../no-jre/JCSVEditor-${APP_VER}-macos-no-jre.zip" JCSVEditor)
+
+          ls -lh dist/no-jre/
+
+      - name: Upload built JAR for native packagers
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-jar
+          path: target/JCSVEditor.jar
+          retention-days: 1
+
+      - name: Upload No-JRE release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-no-jre
+          path: dist/no-jre/*
+
+  build-windows-with-jre:
+    name: Build Windows Standalone (Embedded JRE)
+    needs: prepare-and-build-no-jre
+    runs-on: windows-latest
+
+    steps:
+      - name: Download built JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: app-jar
+          path: input
+
+      - name: Set up JDK ${{ env.JAVA_RELEASE_VERSION }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_RELEASE_VERSION }}
+
+      - name: Package Windows app-image with embedded JRE
+        shell: pwsh
+        env:
+          APP_VER: ${{ needs.prepare-and-build-no-jre.outputs.app_version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist, out | Out-Null
+
+          jpackage `
+            --type app-image `
+            --name JCSVEditor `
+            --app-version $env:APP_VER `
+            --vendor "JCSVEditor" `
+            --description "CSV, Plain Text, and Apache Parquet Data Wrangler" `
+            --input input `
+            --main-jar JCSVEditor.jar `
+            --main-class jcsveditor.Main `
+            --add-modules $env:JLINK_MODULES `
+            --jlink-options "--strip-debug --no-man-pages --no-header-files" `
+            --dest out
+
+          if (-not (Test-Path "out/JCSVEditor/JCSVEditor.exe")) {
+            throw "Expected out/JCSVEditor/JCSVEditor.exe was not created"
+          }
+
+          $zipPath = "dist/JCSVEditor-$($env:APP_VER)-windows-x64-with-jre.zip"
+          Compress-Archive -Path "out/JCSVEditor" -DestinationPath $zipPath -CompressionLevel Optimal
+          Get-Item $zipPath
+
+      - name: Upload Windows Standalone asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-jre
+          path: dist/*.zip
+
+  build-macos-with-jre:
+    name: Build macOS ${{ matrix.arch }} Standalone (Embedded JRE)
+    needs: prepare-and-build-no-jre
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Download built JAR
+        uses: actions/download-artifact@v8
+        with:
+          name: app-jar
+          path: input
+
+      - name: Set up JDK ${{ env.JAVA_RELEASE_VERSION }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_RELEASE_VERSION }}
+
+      - name: Package macOS .app with embedded JRE and create DMG
+        shell: bash
+        env:
+          APP_VER: ${{ needs.prepare-and-build-no-jre.outputs.app_version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p out dmg-stage dist
+
+          jpackage \
+            --type app-image \
+            --name JCSVEditor \
+            --app-version "${APP_VER}" \
+            --vendor "JCSVEditor" \
+            --description "CSV, Plain Text, and Apache Parquet Data Wrangler" \
+            --input input \
+            --main-jar JCSVEditor.jar \
+            --main-class jcsveditor.Main \
+            --add-modules "${JLINK_MODULES}" \
+            --jlink-options "--strip-debug --no-man-pages --no-header-files" \
+            --mac-package-identifier "io.github.jasonlhy.jcsveditor" \
+            --dest out
+
+          test -d out/JCSVEditor.app
+
+          # Stage drag-to-Applications DMG cleanly without Finder AppleScript
+          cp -R out/JCSVEditor.app dmg-stage/JCSVEditor.app
+          ln -s /Applications dmg-stage/Applications
+
+          DMG_PATH="dist/JCSVEditor-${APP_VER}-macos-${ARCH}-with-jre.dmg"
+          hdiutil create \
+            -volname "JCSVEditor ${APP_VER}" \
+            -srcfolder dmg-stage \
+            -ov \
+            -format UDZO \
+            "${DMG_PATH}"
+
+          ls -lh "${DMG_PATH}"
+
+      - name: Upload macOS Standalone asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-${{ matrix.arch }}-jre
+          path: dist/*.dmg
+
+  publish-github-release:
+    name: Publish GitHub Release
+    needs:
+      - prepare-and-build-no-jre
+      - build-windows-with-jre
+      - build-macos-with-jre
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all release assets
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish Release on GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare-and-build-no-jre.outputs.tag }}
+          APP_VER: ${{ needs.prepare-and-build-no-jre.outputs.app_version }}
+          IS_PRERELEASE: ${{ inputs.prerelease }}
+          IS_DRAFT: ${{ inputs.draft }}
+        run: |
+          cat > release-notes.md << EOF
+          # JCSVEditor ${TAG}
+
+          Lightweight desktop viewer, editor, and VS Code Data Wrangler-style explorer for **CSV**, **Plain Text**, and **Apache Parquet** files (with Schema, Metadata, and ANSI SQL Query + field-name autocompletion).
+
+          ## Downloads
+
+          ### 1. Standalone (Includes Embedded Java Runtime — No Java install required)
+          | Platform | Download | How to Run |
+          | --- | --- | --- |
+          | **Windows (x64)** | \`JCSVEditor-${APP_VER}-windows-x64-with-jre.zip\` | Unzip and double-click \`JCSVEditor.exe\` |
+          | **macOS (Apple Silicon / M1–M4)** | \`JCSVEditor-${APP_VER}-macos-arm64-with-jre.dmg\` | Open DMG and drag \`JCSVEditor.app\` to **Applications** |
+          | **macOS (Intel)** | \`JCSVEditor-${APP_VER}-macos-x64-with-jre.dmg\` | Open DMG and drag \`JCSVEditor.app\` to **Applications** |
+
+          ### 2. Lightweight (Requires Java 17+ already installed)
+          | Platform | Download | How to Run |
+          | --- | --- | --- |
+          | **Windows** | \`JCSVEditor-${APP_VER}-windows-no-jre.zip\` | Unzip and double-click \`JCSVEditor.bat\` |
+          | **macOS** | \`JCSVEditor-${APP_VER}-macos-no-jre.zip\` | Unzip and double-click \`JCSVEditor.command\` |
+          | **Cross-Platform JAR** | \`JCSVEditor-${APP_VER}.jar\` | Run \`java -jar JCSVEditor-${APP_VER}.jar\` |
+
+          ### First-Launch Notes (Unsigned Open-Source Builds)
+          - **macOS Gatekeeper**: On first launch, right-click \`JCSVEditor.app\` (or \`JCSVEditor.command\`) and choose **Open**, or run \`xattr -cr /Applications/JCSVEditor.app\`.
+          - **Windows SmartScreen**: If prompted, click **More info → Run anyway**.
+
+          See \`SHA256SUMS.txt\` for file checksums and [docs/USER_MANUAL.md](https://github.com/${{ github.repository }}/blob/${TAG}/docs/USER_MANUAL.md) for the User Manual.
+          EOF
+
+          FLAGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          if [ "$IS_DRAFT" = "true" ]; then FLAGS+=(--draft); fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — updating notes and replacing assets..."
+            gh release edit "$TAG" --title "JCSVEditor ${TAG}" --notes-file release-notes.md "${FLAGS[@]}"
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "JCSVEditor ${TAG}" \
+              --notes-file release-notes.md \
+              --target "${{ github.sha }}" \
+              "${FLAGS[@]}"
+          fi

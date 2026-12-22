@@ -43,6 +43,8 @@ All Java code lives under the `jcsveditor` root package (never add classes to th
 | `jcsveditor.view` | Modular Swing UI & Data Wrangler workspace components | `MainFrame`, `ContentPanel`, `TabularWorkspacePanel`, `InspectorPanel`, `QueryBarPanel`, `WranglerHeaderRenderer`, `DistributionChartPanel`, `RowNumberHeader`, `SidebarPanel`, `FileExplorerPanel`, `OpenFilesPanel`, `CSVTable`, `CSVTableModel`, `TableOperations`, `AboutDialog`, `IconLoader` |
 | `src/main/resources/icons/` | Bundled UI icons loaded via classpath (`IconLoader`) | lowercase filenames (`csv.png`, `txt.png`, `parquet.png`, etc.) |
 | `docs/` | User Manual and captured UI screenshots | `USER_MANUAL.md`, `screenshots/*.png` |
+| `packaging/` | Launcher scripts (`JCSVEditor.bat`, `JCSVEditor.command`) for no-JRE release bundles | `windows/`, `macos/`, `README-no-jre.txt` |
+| `.github/workflows/` | CI (JDK 17/21) and manual `workflow_dispatch` Release Build (Windows & macOS with/without embedded JRE) | `ci.yml`, `release.yml` |
 | `sample/` | Sample CSV and Parquet fixtures used in manual and automated tests | `utf8_nobom.csv`, `utf8_bom.csv`, `utf8_multiple_line.csv`, `gbk.csv`, `big5.csv`, `employees.parquet` |
 
 ## Key Invariants & Design Decisions
