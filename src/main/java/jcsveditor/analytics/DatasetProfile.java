@@ -10,8 +10,14 @@ public record DatasetProfile(
         int columnCount,
         long totalCells,
         long missingCells,
-        List<ColumnProfile> columns
+        List<ColumnProfile> columns,
+        boolean sampled,
+        int sampledRowCount
 ) {
+    public DatasetProfile(int rowCount, int columnCount, long totalCells, long missingCells, List<ColumnProfile> columns) {
+        this(rowCount, columnCount, totalCells, missingCells, columns, false, rowCount);
+    }
+
     public double missingCellRatio() {
         return totalCells == 0 ? 0.0 : (double) missingCells / totalCells;
     }

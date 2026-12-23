@@ -55,7 +55,6 @@ final class ParquetTestWriter {
 
                 for (Group record : records) {
                     groupWriter.write(record);
-                    columnStore.endRecord();
                 }
 
                 columnStore.flush();
@@ -66,6 +65,58 @@ final class ParquetTestWriter {
             }
 
             fileWriter.end(Map.of("created_by", "JCSVEditor-Test"));
+        } finally {
+            compressor.release();
+            codecFactory.release();
+        }
+    }
+
+    static void writeStreamed(
+            Path path,
+            MessageType schema,
+            int totalRows,
+            int rowsPerGroup,
+            CompressionCodecName codec,
+            java.util.function.IntFunction<Group> recordSupplier) throws IOException {
+        ParquetProperties props = ParquetProperties.builder().build();
+        CompressionCodecFactory codecFactory = new LocalCompressionCodecFactory();
+        CompressionCodecFactory.BytesInputCompressor compressor = codecFactory.getCompressor(codec);
+        MessageColumnIO columnIO = new ColumnIOFactory().getColumnIO(schema);
+
+        try (ParquetFileWriter fileWriter = new ParquetFileWriter(
+                new LocalOutputFile(path),
+                schema,
+                ParquetFileWriter.Mode.OVERWRITE,
+                ParquetWriter.DEFAULT_BLOCK_SIZE,
+                0,
+                null,
+                props)) {
+            fileWriter.start();
+
+            int written = 0;
+            while (written < totalRows) {
+                int batchSize = Math.min(rowsPerGroup, totalRows - written);
+                ColumnChunkPageWriteStore pageStore = new ColumnChunkPageWriteStore(
+                        compressor,
+                        schema,
+                        HeapByteBufferAllocator.getInstance(),
+                        ParquetProperties.DEFAULT_COLUMN_INDEX_TRUNCATE_LENGTH);
+                ColumnWriteStore columnStore = props.newColumnWriteStore(schema, pageStore);
+                GroupWriter groupWriter = new GroupWriter(columnIO.getRecordWriter(columnStore), schema);
+
+                for (int i = 0; i < batchSize; i++) {
+                    groupWriter.write(recordSupplier.apply(written + i));
+                }
+
+                columnStore.flush();
+                fileWriter.startBlock(batchSize);
+                pageStore.flushToFileWriter(fileWriter);
+                fileWriter.endBlock();
+                pageStore.close();
+                written += batchSize;
+            }
+
+            fileWriter.end(Map.of("created_by", "JCSVEditor-LargeTest"));
         } finally {
             compressor.release();
             codecFactory.release();

@@ -37,7 +37,7 @@ All Java code lives under the `jcsveditor` root package (never add classes to th
 | `jcsveditor` | Application entry point (FlatLaf setup & CLI args) | `Main` |
 | `jcsveditor.model` | Pure, Swing-free domain models and typed event store | `DocumentType`, `TabularData`, `ColumnSchema`, `ParquetMetadataInfo`, `RowGroupInfo`, `OpenDocument`, `DocumentStore`, `DocumentEvent`, `DocumentStoreListener` |
 | `jcsveditor.parser` | Streaming RFC 4180 CSV tokenizer & parser | `CSVTokenizer`, `CSVParser`, `CSVParseException` |
-| `jcsveditor.io` | Format readers/writers, Parquet metadata/schema extraction, codec layer | `DocumentIO`, `CsvFileIO`, `TextFileIO`, `ParquetFileIO`, `ParquetValueFormatter`, `LocalCompressionCodecFactory` |
+| `jcsveditor.io` | Format readers/writers, CSV header detection, copy formatting, Parquet metadata/schema extraction, codec layer | `DocumentIO`, `CsvFileIO`, `CsvHeaderDetector`, `TableCopyFormatter`, `StringPool`, `TextFileIO`, `ParquetFileIO`, `ParquetValueFormatter`, `LocalCompressionCodecFactory` |
 | `jcsveditor.analytics` | Data Wrangler column profiling, type inference, numeric stats & histograms | `DataProfiler`, `DatasetProfile`, `ColumnProfile` |
 | `jcsveditor.query` | Read-only in-memory H2 ANSI SQL query engine & context-aware field-name autocomplete | `TabularQueryEngine`, `SqlCompletionEngine`, `QueryResult`, `QueryException` |
 | `jcsveditor.view` | Modular Swing UI & Data Wrangler workspace components | `MainFrame`, `ContentPanel`, `TabularWorkspacePanel`, `InspectorPanel`, `QueryBarPanel`, `WranglerHeaderRenderer`, `DistributionChartPanel`, `RowNumberHeader`, `SidebarPanel`, `FileExplorerPanel`, `OpenFilesPanel`, `CSVTable`, `CSVTableModel`, `TableOperations`, `AboutDialog`, `IconLoader` |

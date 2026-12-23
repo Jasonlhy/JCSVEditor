@@ -21,7 +21,14 @@ Built to avoid common spreadsheet frustrations (such as silently stripping leadi
   - **SQL Query bar** (`Ctrl+Q` / `Ctrl+Enter`) with **live field-name autocompletion** (`Ctrl+Space` or as you type): run read-only ANSI SQL (`SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, `LIMIT`, `WITH` CTEs, aggregations) against `data` (or the file's table alias), or type a bare `WHERE` predicate shorthand (e.g. `salary > 120000 AND active = true`).
   - Supports `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `ZSTD`, `LZ4`, and `LZ4_RAW` compression, primitive & logical types (`STRING`, `DATE`, `TIME`, `TIMESTAMP`, `DECIMAL`, `UUID`), legacy `INT96` timestamps, and nested structs/lists/maps.
   - Export any Parquet file or SQL query result to CSV using **Export CSV** or **File → Save As**.
+- **Large Dataset Support (up to 1,000,000 rows)**:
+  - Compact `String[][]` grid storage, bounded string deduplication, and zero-copy loading support CSV and Parquet files up to **1,000,000 rows**.
+  - Datasets over **50,000 rows** automatically enter **Fast Mode**: disables rich cell styling/multi-line renderer overhead for smooth scrolling, switches column profiling to fast 50,000-row stride sampling, and runs quick filters on `Enter`.
+- **Cell & Row Selection and Copy (CSV & Parquet)**:
+  - Select any single cell, rectangular cell range, or full row(s) (click/drag the left row-number gutter or choose **Edit → Select Entire Row**).
+  - Press **`Ctrl+C` / `Cmd+C`** to copy a raw single cell or TSV block, or use right-click / **Edit** menu options: **Copy Cell Value**, **Copy Selected Cells (TSV)**, **Copy Row (TSV)**, **Copy Row (CSV)**, **Copy Row with Headers (CSV)**, and **Copy Column Values**.
 - **CSV editing**:
+  - **Automatic Header Detection**: automatically uses a CSV file's first row as column names when detected, with a live **First Row is Header** checkbox toggle in the toolbar to promote or demote row 1 anytime.
   - Displays raw cell text without auto-formatting (preserves leading zeros like `00101`).
   - Supports UTF-8 (with or without BOM), GBK, Big5, ISO-8859-1, and UTF-16 encodings.
   - Supports RFC 4180 quoted values, escaped quotes (`""`), embedded line breaks, and Windows (`\r\n`), Unix (`\n`), and legacy Mac (`\r`) line endings.

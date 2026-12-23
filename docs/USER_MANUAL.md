@@ -14,7 +14,7 @@ Welcome to **JCSVEditor** — a lightweight Java desktop viewer, editor, and VS 
    - [Parquet Metadata & Row Groups](#parquet-metadata--row-groups)
 4. [SQL Query Editor & Field Autocompletion](#4-sql-query-editor--field-autocompletion)
 5. [Light & Dark Themes](#5-light--dark-themes)
-6. [Editing CSV & Plain Text Files](#6-editing-csv--plain-text-files)
+6. [Editing CSV, Large Files (Fast Mode) & Copying Data](#6-editing-csv-large-files-fast-mode--copying-data)
 7. [Keyboard Shortcuts](#7-keyboard-shortcuts)
 
 ---
@@ -160,8 +160,31 @@ In the screenshot above, JCSVEditor is running in **Dark Theme** displaying an a
 
 ---
 
-## 6. Editing CSV & Plain Text Files
+## 6. Editing CSV, Large Files (Fast Mode) & Copying Data
 
+### CSV Header Auto-Detection & Toggle
+- **Automatic Header Detection**: When opening a `.csv` file whose first row looks like column headers, JCSVEditor automatically promotes row 1 to the grid's column names (and uses those names in the Data Inspector and SQL Query autocomplete).
+- **First Row is Header Checkbox**: Toggle **First Row is Header** in the top filter bar anytime to promote row 1 to column names or demote column names back into row 1. Saving a CSV with explicit headers writes the header row automatically.
+
+### Large Files (Up to 1,000,000 Rows & Fast Mode)
+- Both **CSV** and **Apache Parquet** files load up to **1,000,000 rows** using compact `String[][]` storage and bounded string deduplication (pass `-Xmx2g` when launching the standalone JAR; prebuilt installers and launcher scripts include `-Xmx2g` automatically).
+- When a file exceeds **50,000 rows**, JCSVEditor automatically activates **Fast Mode**:
+  - Disables rich cell highlighting and multi-line `JTextArea` rendering in favor of a lightweight single-line renderer for smooth scrolling.
+  - Switches Data Inspector column profiling to fast 50,000-row stride sampling (indicated by `(50,000 sampled)`).
+  - Runs quick filters when you press **`Enter`** instead of on every keystroke.
+
+### Selecting & Copying Cells and Rows (CSV & Parquet)
+- **Single Cell**: Click any cell and press **`Ctrl+C` (`Cmd+C`)** to copy the exact raw cell value (without extra quotes or trailing newlines).
+- **Rectangular Block**: Click and drag across cells (or `Shift+Click`) and press **`Ctrl+C` (`Cmd+C`)** to copy as tab-separated values (TSV), ready to paste directly into Excel, Google Sheets, or text editors.
+- **Full Row(s)**: Click or drag along the left **row-number gutter** (or choose **Edit → Select Entire Row**) to select entire row(s) across all columns.
+- **Right-Click & Edit Menu**: Both CSV and read-only Parquet grids provide:
+  - **Copy Cell Value**
+  - **Copy Selected Cells (TSV)**
+  - **Copy Row (TSV)** / **Copy Row (CSV)** / **Copy Row with Headers (CSV)**
+  - **Copy Column Values**
+  - **Select Entire Row** / **Select All**
+
+### CSV & Plain Text Editing
 - **Leading Zeros & Raw Text**: CSV cells are always edited and saved as raw text — values like `00101` are never silently converted to numbers.
 - **Character Encodings**: Choose the encoding (`UTF-8`, `GBK`, `Big5`, `ISO-8859-1`, `UTF-16`) from the **Encoding** selector in the toolbar before opening legacy CSV/TXT files. UTF-8 BOM headers are automatically stripped on load.
 - **Multiline Quoted Fields**: Cells containing line breaks, commas, or quotes are rendered cleanly and escaped automatically per RFC 4180 on save.
@@ -182,6 +205,8 @@ In the screenshot above, JCSVEditor is running in **Dark Theme** displaying an a
 | `Ctrl+O` (`Cmd+O` on macOS) | Open file (`.csv`, `.parquet`, `.txt`) |
 | `Ctrl+S` (`Cmd+S`) | Save active CSV/TXT file (or export Parquet as CSV) |
 | `Ctrl+W` (`Cmd+W`) | Close active tab |
+| `Ctrl+C` (`Cmd+C`) | Copy selected cell (raw value), cell block (TSV), or text selection |
+| `Ctrl+A` (`Cmd+A`) | Select all cells in active grid (or all text in focused editor) |
 | `F5` | Refresh active file from disk |
 | `Ctrl+Q` (`Cmd+Q`) | Toggle SQL Query bar |
 | `Ctrl+I` (`Cmd+I`) | Toggle Data Wrangler Inspector panel |

@@ -134,6 +134,7 @@ jobs:
             --input input `
             --main-jar JCSVEditor.jar `
             --main-class jcsveditor.Main `
+            --java-options "-Xmx2g" `
             --add-modules $env:JLINK_MODULES `
             --jlink-options "--strip-debug --no-man-pages --no-header-files" `
             --dest out
@@ -186,6 +187,7 @@ jobs:
             --input input \
             --main-jar JCSVEditor.jar \
             --main-class jcsveditor.Main \
+            --java-options "-Xmx2g" \
             --add-modules "${JLINK_MODULES}" \
             --jlink-options "--strip-debug --no-man-pages --no-header-files" \
             --mac-package-identifier "io.github.jasonlhy.jcsveditor" \

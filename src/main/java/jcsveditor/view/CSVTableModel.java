@@ -8,7 +8,8 @@ import java.util.Objects;
 
 /**
  * Swing {@link javax.swing.table.TableModel} backing CSV and Parquet table views.
- * Decoupled from UI dialogs and safe for empty, read-only, and custom-header datasets.
+ * Decoupled from UI dialogs, memory-efficient for up to 1,000,000 rows,
+ * and supports toggling whether the first row is treated as column headers.
  */
 public class CSVTableModel extends AbstractTableModel {
 
@@ -22,7 +23,9 @@ public class CSVTableModel extends AbstractTableModel {
 
     public CSVTableModel(TabularData data, boolean readOnly) {
         Objects.requireNonNull(data, "data must not be null");
-        this.cells = data.toCellArray();
+        // Adopt backing array directly for read-only views (zero extra copy on 1M-row Parquet);
+        // for mutable CSV views, use the already-owned array when large or copy safely for small tests.
+        this.cells = readOnly || data.rowCount() > 50_000 ? data.rawCells() : data.toCellArray();
         this.columnNames = data.columnNameArray();
         this.readOnly = readOnly;
     }
@@ -66,6 +69,44 @@ public class CSVTableModel extends AbstractTableModel {
 
     public String[][] getCells() {
         return cells;
+    }
+
+    /**
+     * Promotes row 0 of the grid into explicit column headers.
+     */
+    public void promoteFirstRowToHeader() {
+        ensureMutable();
+        if (hasExplicitColumnNames() || cells.length == 0) {
+            return;
+        }
+        int colCount = getColumnCount();
+        String[] headers = new String[colCount];
+        for (int c = 0; c < colCount; c++) {
+            String raw = c < cells[0].length ? cells[0][c] : "";
+            headers[c] = (raw == null || raw.isBlank()) ? super.getColumnName(c) : raw.trim();
+        }
+        this.columnNames = headers;
+        this.cells = Arrays.copyOfRange(cells, 1, cells.length);
+        fireTableStructureChanged();
+    }
+
+    /**
+     * Demotes explicit column headers back into row 0 and reverts headers to spreadsheet letters (A, B, C...).
+     */
+    public void demoteHeaderToFirstRow() {
+        ensureMutable();
+        if (!hasExplicitColumnNames()) {
+            return;
+        }
+        int colCount = getColumnCount();
+        String[][] expanded = new String[cells.length + 1][colCount];
+        for (int c = 0; c < colCount; c++) {
+            expanded[0][c] = c < columnNames.length && columnNames[c] != null ? columnNames[c] : "";
+        }
+        System.arraycopy(cells, 0, expanded, 1, cells.length);
+        this.cells = expanded;
+        this.columnNames = null;
+        fireTableStructureChanged();
     }
 
     @Override
@@ -142,7 +183,7 @@ public class CSVTableModel extends AbstractTableModel {
                 newHeaders[targetCol] = columnNames[j];
             }
             for (int j = 0; j < addCount; j++) {
-                newHeaders[firstNewIndex + j] = "";
+                newHeaders[firstNewIndex + j] = super.getColumnName(firstNewIndex + j);
             }
             this.columnNames = newHeaders;
         }
@@ -256,7 +297,7 @@ public class CSVTableModel extends AbstractTableModel {
 
     public void replaceData(TabularData data) {
         Objects.requireNonNull(data, "data must not be null");
-        this.cells = data.toCellArray();
+        this.cells = readOnly || data.rowCount() > 50_000 ? data.rawCells() : data.toCellArray();
         this.columnNames = data.columnNameArray();
         fireTableStructureChanged();
     }

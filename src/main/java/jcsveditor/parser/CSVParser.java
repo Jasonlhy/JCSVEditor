@@ -1,5 +1,8 @@
 package jcsveditor.parser;
 
+import jcsveditor.io.StringPool;
+import jcsveditor.model.TabularData;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -11,12 +14,13 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * RFC 4180-compatible CSV parser supporting quoted fields, escaped quotes ({@code ""}),
- * embedded line breaks, and CRLF/LF/CR line endings.
+ * Streaming RFC 4180-compatible CSV parser supporting quoted fields, escaped quotes ({@code ""}),
+ * embedded line breaks, CRLF/LF/CR line endings, and up to 1,000,000 rows with low heap overhead.
  */
 public class CSVParser implements AutoCloseable {
     private final CSVTokenizer token;
     private String[][] results = new String[0][0];
+    private boolean truncated = false;
 
     public CSVParser(CSVTokenizer token) {
         this.token = Objects.requireNonNull(token, "token must not be null");
@@ -42,52 +46,78 @@ public class CSVParser implements AutoCloseable {
         return results;
     }
 
+    public boolean isTruncated() {
+        return truncated;
+    }
+
     /**
-     * Parses the entire CSV stream into a rectangular 2D string array.
-     * Shorter rows are padded with empty strings ({@code ""}) so no cell is {@code null}.
+     * Parses up to {@link TabularData#DEFAULT_MAX_ROWS} rows into a rectangular 2D string array.
      */
     public String[][] parse() throws IOException {
-        List<List<String>> rowValues = new ArrayList<>();
+        return parse(TabularData.DEFAULT_MAX_ROWS);
+    }
+
+    /**
+     * Parses up to {@code maxRows} rows into a rectangular 2D string array.
+     * Shorter rows are padded with empty strings ({@code ""}) so no cell is {@code null}.
+     */
+    public String[][] parse(int maxRows) throws IOException {
+        if (maxRows < 0) {
+            throw new IllegalArgumentException("maxRows must be non-negative: " + maxRows);
+        }
+        List<String[]> rows = new ArrayList<>(1024);
+        List<String> rowBuffer = new ArrayList<>(32);
+        StringBuilder cellBuilder = new StringBuilder(64);
+        StringPool stringPool = new StringPool();
+
         int maxCols = 0;
+        boolean hasMoreRows = false;
 
         while (true) {
-            List<String> cellValues = parseLine();
-            if (cellValues == null) {
+            rowBuffer.clear();
+            boolean hasRow = parseLine(rowBuffer, cellBuilder, stringPool);
+            if (!hasRow) {
                 break;
             }
-            rowValues.add(cellValues);
-            if (cellValues.size() > maxCols) {
-                maxCols = cellValues.size();
+            if (rows.size() >= maxRows) {
+                hasMoreRows = true;
+                break;
+            }
+            String[] rowArr = rowBuffer.toArray(String[]::new);
+            rows.add(rowArr);
+            if (rowArr.length > maxCols) {
+                maxCols = rowArr.length;
             }
             if (token.isEOF()) {
                 break;
             }
         }
 
-        results = new String[rowValues.size()][maxCols];
-        for (int i = 0; i < rowValues.size(); i++) {
-            Arrays.fill(results[i], "");
-            List<String> row = rowValues.get(i);
-            for (int j = 0; j < row.size(); j++) {
-                results[i][j] = row.get(j);
+        truncated = hasMoreRows;
+        int rowCount = rows.size();
+        results = new String[rowCount][];
+        for (int i = 0; i < rowCount; i++) {
+            String[] row = rows.get(i);
+            if (row.length == maxCols) {
+                results[i] = row;
+            } else {
+                String[] padded = Arrays.copyOf(row, maxCols);
+                Arrays.fill(padded, row.length, maxCols, "");
+                results[i] = padded;
             }
         }
         return results;
     }
 
-    private List<String> parseLine() throws IOException {
+    private boolean parseLine(List<String> cellValues, StringBuilder builder, StringPool pool) throws IOException {
         int first = token.next();
         if (first == -1) {
-            // EOF immediately (empty file or trailing newline at EOF)
-            return null;
+            return false;
         }
         if (token.isEOL()) {
-            // Blank line
-            return List.of("");
+            cellValues.add("");
+            return true;
         }
-
-        StringBuilder builder = new StringBuilder();
-        List<String> cellValues = new ArrayList<>();
 
         if (token.peek() == ',') {
             cellValues.add("");
@@ -100,7 +130,7 @@ public class CSVParser implements AutoCloseable {
             if (current == '"') {
                 token.next();
                 readEscapedValue(builder);
-                cellValues.add(builder.toString());
+                cellValues.add(pool.deduplicate(builder.toString()));
             } else if (current == ',') {
                 token.next();
                 while (!token.isEOL() && !token.isEOF() && token.peek() == ',') {
@@ -112,11 +142,11 @@ public class CSVParser implements AutoCloseable {
                 }
             } else {
                 readNonEscapedValue(builder);
-                cellValues.add(builder.toString());
+                cellValues.add(pool.deduplicate(builder.toString()));
             }
         } while (!token.isEOL() && !token.isEOF());
 
-        return cellValues;
+        return true;
     }
 
     private void readNonEscapedValue(StringBuilder builder) throws IOException {

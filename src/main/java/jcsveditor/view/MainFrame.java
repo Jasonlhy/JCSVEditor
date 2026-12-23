@@ -31,9 +31,11 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.text.JTextComponent;
 import javax.swing.text.StyledEditorKit;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
@@ -44,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Main application window for JCSVEditor with Data Wrangler workspace controls,
@@ -150,6 +153,17 @@ public final class MainFrame extends JFrame {
         Action lightThemeAction = action("Light Theme", null, null, null, () -> applyTheme(false));
         Action darkThemeAction = action("Dark Theme", null, null, null, () -> applyTheme(true));
 
+        // Edit / Copy actions (work on both CSV and Parquet grids)
+        Action copySelectionAction = action("Copy Selection", null, KeyEvent.VK_C,
+                KeyStroke.getKeyStroke(KeyEvent.VK_C, shortcutMask), this::copyCurrentSelection);
+        Action copyCellAction = action("Copy Cell Value", null, null, null, () -> withSelectedTable(CSVTable::copyCellToClipboard));
+        Action copyRowTsvAction = action("Copy Row (TSV)", null, null, null, () -> withSelectedTable(t -> t.copySelectedRowsTsv(false)));
+        Action copyRowCsvAction = action("Copy Row (CSV)", null, null, null, () -> withSelectedTable(t -> t.copySelectedRowsCsv(false)));
+        Action copyRowCsvHeaderAction = action("Copy Row with Headers (CSV)", null, null, null, () -> withSelectedTable(t -> t.copySelectedRowsCsv(true)));
+        Action selectRowAction = action("Select Entire Row", null, null, null, () -> withSelectedTable(CSVTable::selectEntireSelectedRows));
+        Action selectAllAction = action("Select All", null, KeyEvent.VK_A,
+                KeyStroke.getKeyStroke(KeyEvent.VK_A, shortcutMask), this::selectAllInCurrentComponent);
+
         // Help actions
         Action toggleTextAction = action("Show Toolbar Labels", "text.gif", KeyEvent.VK_T, null, this::toggleToolbarLabels);
         Action aboutAction = action("About", "about.gif", KeyEvent.VK_H, null, () -> aboutDialog.setVisible(true));
@@ -161,7 +175,10 @@ public final class MainFrame extends JFrame {
 
         setJMenuBar(buildMenuBar(
                 newTxtAction, newCsvAction, openAction, saveAction, saveAsAction, saveAllAction,
-                closeAction, closeAllAction, addUpperRowAction, addLowerRowAction, removeRowAction,
+                closeAction, closeAllAction,
+                copySelectionAction, copyCellAction, copyRowTsvAction, copyRowCsvAction,
+                copyRowCsvHeaderAction, selectRowAction, selectAllAction,
+                addUpperRowAction, addLowerRowAction, removeRowAction,
                 addLeftColAction, addRightColAction, removeColAction, clearCellAction, newCellAction,
                 refreshAction, toggleQueryBarAction, toggleInspectorAction, showSummaryAction,
                 showSchemaAction, showMetadataAction, lightThemeAction, darkThemeAction, aboutAction));
@@ -262,10 +279,56 @@ public final class MainFrame extends JFrame {
         return name != null ? Charset.forName(name) : StandardCharsets.UTF_8;
     }
 
+    private void copyCurrentSelection() {
+        Component focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        if (focusOwner instanceof JTextComponent textComp) {
+            textComp.copy();
+            return;
+        }
+        if (focusOwner instanceof CSVTable focusedTable) {
+            focusedTable.copySelectionToClipboard();
+            return;
+        }
+        Component selected = contentPanel.getSelectedComponent();
+        if (selected instanceof CSVTable table) {
+            table.copySelectionToClipboard();
+        } else if (selected instanceof JTextComponent textComp) {
+            textComp.copy();
+        }
+    }
+
+    private void selectAllInCurrentComponent() {
+        Component focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        if (focusOwner instanceof JTextComponent textComp) {
+            textComp.selectAll();
+            return;
+        }
+        if (focusOwner instanceof CSVTable focusedTable) {
+            focusedTable.selectAll();
+            return;
+        }
+        Component selected = contentPanel.getSelectedComponent();
+        if (selected instanceof CSVTable table) {
+            table.selectAll();
+        } else if (selected instanceof JTextComponent textComp) {
+            textComp.selectAll();
+        }
+    }
+
+    private void withSelectedTable(Consumer<CSVTable> action) {
+        Component selected = contentPanel.getSelectedComponent();
+        if (selected instanceof CSVTable table) {
+            action.accept(table);
+        }
+    }
+
     private JMenuBar buildMenuBar(
             Action newTxtAction, Action newCsvAction, Action openAction,
             Action saveAction, Action saveAsAction, Action saveAllAction,
             Action closeAction, Action closeAllAction,
+            Action copySelectionAction, Action copyCellAction,
+            Action copyRowTsvAction, Action copyRowCsvAction, Action copyRowCsvHeaderAction,
+            Action selectRowAction, Action selectAllAction,
             Action addUpperRowAction, Action addLowerRowAction, Action removeRowAction,
             Action addLeftColAction, Action addRightColAction, Action removeColAction,
             Action clearCellAction, Action newCellAction, Action refreshAction,
@@ -290,6 +353,17 @@ public final class MainFrame extends JFrame {
         fileMenu.addSeparator();
         fileMenu.add(new JMenuItem(closeAction));
         fileMenu.add(new JMenuItem(closeAllAction));
+
+        JMenu editMenu = new JMenu("Edit");
+        editMenu.add(new JMenuItem(copySelectionAction));
+        editMenu.add(new JMenuItem(copyCellAction));
+        editMenu.addSeparator();
+        editMenu.add(new JMenuItem(copyRowTsvAction));
+        editMenu.add(new JMenuItem(copyRowCsvAction));
+        editMenu.add(new JMenuItem(copyRowCsvHeaderAction));
+        editMenu.addSeparator();
+        editMenu.add(new JMenuItem(selectRowAction));
+        editMenu.add(new JMenuItem(selectAllAction));
 
         JMenu tableMenu = new JMenu("Table");
         JMenu rowMenu = new JMenu("Row");
@@ -330,6 +404,7 @@ public final class MainFrame extends JFrame {
         helpMenu.add(new JMenuItem(aboutAction));
 
         menuBar.add(fileMenu);
+        menuBar.add(editMenu);
         menuBar.add(tableMenu);
         menuBar.add(viewMenu);
         menuBar.add(helpMenu);
@@ -447,8 +522,9 @@ public final class MainFrame extends JFrame {
         TabularWorkspacePanel workspace = contentPanel.getWorkspaceAt(index);
 
         boolean exportingQuery = workspace != null && workspace.isQueryResultActive();
+        boolean exportingFiltered = workspace != null && workspace.isFastFilterActive();
         boolean exportFromParquet = doc.type() == DocumentType.PARQUET;
-        boolean exportOnly = exportFromParquet || exportingQuery;
+        boolean exportOnly = exportFromParquet || exportingQuery || exportingFiltered;
         boolean mustPromptPath = forceSaveAs || !doc.backedByFile() || exportOnly;
 
         Path targetPath = doc.path();
@@ -461,8 +537,9 @@ public final class MainFrame extends JFrame {
                 fileChooser.setFileFilter(csvFilter);
             }
 
+            String suffix = exportingQuery ? "_query.csv" : (exportingFiltered ? "_filtered.csv" : ".csv");
             String suggestedName = exportOnly
-                    ? stripExtension(doc.fileName()) + (exportingQuery ? "_query.csv" : ".csv")
+                    ? stripExtension(doc.fileName()) + suffix
                     : doc.fileName();
             fileChooser.setSelectedFile(new File(suggestedName));
 
@@ -579,11 +656,19 @@ public final class MainFrame extends JFrame {
             sb.append(" (").append(doc.charset().name()).append(')');
         }
         if (comp instanceof JTable table) {
-            sb.append("  |  Rows: ").append(table.getRowCount())
+            sb.append("  |  Rows: ").append(String.format("%,d", table.getRowCount()))
                     .append(", Columns: ").append(table.getColumnCount());
+            if (table instanceof CSVTable csvTable && csvTable.isFastMode()) {
+                sb.append("  |  Fast Mode");
+            }
+        }
+        if (ws != null && ws.isTruncated()) {
+            sb.append("  |  Capped at 1,000,000 rows");
         }
         if (ws != null && ws.isQueryResultActive()) {
             sb.append("  |  SQL Query Result");
+        } else if (ws != null && ws.isFastFilterActive()) {
+            sb.append("  |  Filtered View");
         } else if (doc.readOnly()) {
             sb.append("  |  Read-Only (use Save As / Export CSV)");
         }

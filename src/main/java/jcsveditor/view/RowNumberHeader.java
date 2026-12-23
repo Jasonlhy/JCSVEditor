@@ -10,11 +10,15 @@ import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 
 /**
  * 1-based row index gutter displayed alongside tabular views (Data Wrangler / spreadsheet style).
+ * Clicking or dragging row numbers selects full rows across all columns so users can easily copy rows.
  */
 public final class RowNumberHeader extends JTable {
+    private int dragAnchorRow = -1;
 
     public RowNumberHeader(JTable mainTable) {
         super(new RowNumberModel(mainTable));
@@ -34,6 +38,37 @@ public final class RowNumberHeader extends JTable {
         getColumnModel().getColumn(0).setCellRenderer(new RowNumberRenderer());
 
         setPreferredScrollableViewportSize(new Dimension(48, 0));
+
+        // Clicking or dragging row numbers selects the entire row(s) across all columns in the main grid
+        MouseAdapter rowSelectHandler = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                int row = rowAtPoint(e.getPoint());
+                if (row < 0 || mainTable.getColumnCount() == 0) {
+                    return;
+                }
+                if (e.isShiftDown() && dragAnchorRow >= 0 && dragAnchorRow < mainTable.getRowCount()) {
+                    mainTable.setRowSelectionInterval(dragAnchorRow, row);
+                } else {
+                    dragAnchorRow = row;
+                    mainTable.setRowSelectionInterval(row, row);
+                }
+                mainTable.setColumnSelectionInterval(0, mainTable.getColumnCount() - 1);
+                mainTable.requestFocusInWindow();
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                int row = rowAtPoint(e.getPoint());
+                if (row < 0 || dragAnchorRow < 0 || mainTable.getColumnCount() == 0) {
+                    return;
+                }
+                mainTable.setRowSelectionInterval(dragAnchorRow, row);
+                mainTable.setColumnSelectionInterval(0, mainTable.getColumnCount() - 1);
+            }
+        };
+        addMouseListener(rowSelectHandler);
+        addMouseMotionListener(rowSelectHandler);
 
         mainTable.getModel().addTableModelListener(this::onMainTableChanged);
         mainTable.addPropertyChangeListener("rowHeight", e -> setRowHeight(mainTable.getRowHeight()));
@@ -63,7 +98,7 @@ public final class RowNumberHeader extends JTable {
 
     private void updateWidth(JTable mainTable) {
         int digits = Math.max(2, String.valueOf(Math.max(1, mainTable.getRowCount())).length());
-        int width = Math.max(44, digits * 9 + 20);
+        int width = Math.max(46, digits * 9 + 20);
         getColumnModel().getColumn(0).setPreferredWidth(width);
         setPreferredScrollableViewportSize(new Dimension(width, 0));
     }

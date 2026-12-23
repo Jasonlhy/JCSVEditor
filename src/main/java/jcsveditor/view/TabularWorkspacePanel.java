@@ -13,6 +13,7 @@ import jcsveditor.query.TabularQueryEngine;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -40,9 +41,9 @@ import java.util.Objects;
  * VS Code Data Wrangler-style workspace panel for tabular documents (CSV and Apache Parquet).
  * Combines:
  * <ul>
- *   <li>Instant search & filter strip with row/column metrics</li>
- *   <li>Collapsible ANSI SQL {@link QueryBarPanel}</li>
- *   <li>{@link CSVTable} with {@link WranglerHeaderRenderer}, {@link RowNumberHeader}, and smart sorting</li>
+ *   <li>Instant search & filter strip (press Enter in Fast Mode for &gt; 50,000 rows) + CSV "First Row is Header" toggle</li>
+ *   <li>Collapsible ANSI SQL {@link QueryBarPanel} with live field-name autocompletion</li>
+ *   <li>{@link CSVTable} with {@link WranglerHeaderRenderer}, {@link RowNumberHeader}, cell/row copying, and Fast Mode for up to 1,000,000 rows</li>
  *   <li>Collapsible right-hand {@link InspectorPanel} (Summary profiles, Schema, Parquet Metadata)</li>
  * </ul>
  */
@@ -62,11 +63,14 @@ public final class TabularWorkspacePanel extends JPanel {
     private final JLabel countBadge;
     private final JToggleButton queryToggle;
     private final JToggleButton inspectorToggle;
+    private final JCheckBox firstRowHeaderCheckBox;
 
     private TabularData sourceData;
     private ParquetMetadataInfo parquetMetadata;
     private List<ColumnSchema> sourceSchemas;
     private boolean queryResultActive = false;
+    private boolean fastFilterActive = false;
+    private boolean updatingHeaderCheckbox = false;
     private Runnable onStateChanged = () -> {};
 
     public TabularWorkspacePanel(OpenDocument document, TabularData initialData, CSVTableModel sharedSourceModel, Runnable onExportCsv) {
@@ -84,7 +88,7 @@ public final class TabularWorkspacePanel extends JPanel {
         this.table.getTableHeader().setDefaultRenderer(headerRenderer);
         this.table.getTableHeader().setReorderingAllowed(false);
 
-        installSorter(sourceModel, sourceSchemas);
+        installSorterIfSmall(sourceModel, sourceSchemas);
 
         this.rowNumberHeader = new RowNumberHeader(table);
 
@@ -97,7 +101,6 @@ public final class TabularWorkspacePanel extends JPanel {
         this.inspectorPanel = new InspectorPanel();
         this.inspectorPanel.setOnColumnSelected(this::focusColumnInTable);
 
-        // Sync table column clicks (header or cell) with Inspector column profile
         table.getTableHeader().addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -117,36 +120,42 @@ public final class TabularWorkspacePanel extends JPanel {
             }
         });
 
-        // Re-profile when user edits the underlying CSV model
         sourceModel.addTableModelListener(e -> {
-            if (!queryResultActive) {
+            if (!queryResultActive && !fastFilterActive && !updatingHeaderCheckbox) {
                 refreshProfilesAndCounts();
             }
         });
 
-        // Query bar
         this.queryBarPanel = new QueryBarPanel(
                 this::runSqlQuery,
                 this::resetQuery,
                 onExportCsv != null ? onExportCsv : () -> {});
 
-        // Top quick-filter strip
-        this.searchField = new JTextField(20);
-        this.searchField.setToolTipText("Quick filter rows across all columns (case-insensitive)");
+        this.searchField = new JTextField(18);
+        this.searchField.setToolTipText(isLargeModel(sourceModel)
+                ? "Fast Mode (>50k rows): type filter text and press Enter to filter"
+                : "Quick filter rows across all columns (case-insensitive)");
+        this.searchField.addActionListener(e -> applyQuickFilter(true));
         this.searchField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
-                applyQuickFilter();
+                if (!isLargeModel(sourceModel)) {
+                    applyQuickFilter(false);
+                }
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
-                applyQuickFilter();
+                if (!isLargeModel(sourceModel) || searchField.getText().isEmpty()) {
+                    applyQuickFilter(false);
+                }
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
-                applyQuickFilter();
+                if (!isLargeModel(sourceModel)) {
+                    applyQuickFilter(false);
+                }
             }
         });
 
@@ -154,6 +163,11 @@ public final class TabularWorkspacePanel extends JPanel {
         this.countBadge.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
 
         boolean isParquet = document.type() == DocumentType.PARQUET;
+
+        this.firstRowHeaderCheckBox = new JCheckBox("First Row is Header", sourceModel.hasExplicitColumnNames());
+        this.firstRowHeaderCheckBox.setToolTipText("Treat the first row of this CSV as column names");
+        this.firstRowHeaderCheckBox.setVisible(!isParquet);
+        this.firstRowHeaderCheckBox.addActionListener(e -> toggleFirstRowHeader(firstRowHeaderCheckBox.isSelected()));
 
         this.queryToggle = new JToggleButton("SQL Query", isParquet);
         this.queryToggle.setToolTipText("Show or hide the SQL query bar");
@@ -166,6 +180,9 @@ public final class TabularWorkspacePanel extends JPanel {
         JButton clearFilterBtn = new JButton("Clear Filter");
         clearFilterBtn.addActionListener(e -> {
             searchField.setText("");
+            if (fastFilterActive) {
+                restoreSourceAfterFastFilter();
+            }
             if (table.getRowSorter() != null) {
                 table.getRowSorter().setSortKeys(null);
             }
@@ -181,6 +198,9 @@ public final class TabularWorkspacePanel extends JPanel {
         leftQuick.add(new JLabel("Filter:"));
         leftQuick.add(searchField);
         leftQuick.add(clearFilterBtn);
+        if (!isParquet) {
+            leftQuick.add(firstRowHeaderCheckBox);
+        }
         leftQuick.add(countBadge);
 
         JPanel rightQuick = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
@@ -213,14 +233,12 @@ public final class TabularWorkspacePanel extends JPanel {
         add(northContainer, BorderLayout.NORTH);
         add(mainSplitPane, BorderLayout.CENTER);
 
-        // Apply initial visibility defaults
         queryBarPanel.setVisible(isParquet);
         inspectorPanel.setVisible(isParquet);
         if (!isParquet) {
             mainSplitPane.setDividerSize(0);
         }
 
-        // Populate profiles, schema, metadata, and SQL templates
         populateMetadataAndTemplates();
         refreshProfilesAndCounts();
         ContentPanel.resizeColumnWidths(table);
@@ -252,6 +270,48 @@ public final class TabularWorkspacePanel extends JPanel {
 
     public boolean isQueryResultActive() {
         return queryResultActive;
+    }
+
+    public boolean isFastFilterActive() {
+        return fastFilterActive;
+    }
+
+    public boolean isTruncated() {
+        return sourceData.isTruncated();
+    }
+
+    public boolean isFirstRowHeader() {
+        return sourceModel.hasExplicitColumnNames();
+    }
+
+    public void setFirstRowHeader(boolean useFirstRowAsHeader) {
+        if (document.type() == DocumentType.PARQUET) {
+            return;
+        }
+        firstRowHeaderCheckBox.setSelected(useFirstRowAsHeader);
+        toggleFirstRowHeader(useFirstRowAsHeader);
+    }
+
+    private void toggleFirstRowHeader(boolean useFirstRowAsHeader) {
+        if (document.type() == DocumentType.PARQUET || queryResultActive || fastFilterActive) {
+            firstRowHeaderCheckBox.setSelected(sourceModel.hasExplicitColumnNames());
+            return;
+        }
+        updatingHeaderCheckbox = true;
+        try {
+            if (useFirstRowAsHeader && !sourceModel.hasExplicitColumnNames()) {
+                sourceModel.promoteFirstRowToHeader();
+            } else if (!useFirstRowAsHeader && sourceModel.hasExplicitColumnNames()) {
+                sourceModel.demoteHeaderToFirstRow();
+            }
+        } finally {
+            updatingHeaderCheckbox = false;
+        }
+        sourceSchemas = List.of();
+        installSorterIfSmall(sourceModel, sourceSchemas);
+        refreshProfilesAndCounts();
+        ContentPanel.resizeColumnWidths(table);
+        onStateChanged.run();
     }
 
     public boolean isQueryBarVisible() {
@@ -306,11 +366,12 @@ public final class TabularWorkspacePanel extends JPanel {
             QueryResult result = TabularQueryEngine.execute(currentSource, sql, tableAlias);
             CSVTableModel queryModel = new CSVTableModel(result.data(), true);
             queryResultActive = true;
+            fastFilterActive = false;
             table.setModel(queryModel);
-            installSorter(queryModel, result.data().columnSchemas());
+            installSorterIfSmall(queryModel, result.data().columnSchemas());
             rowNumberHeader.syncWithMainTable(table);
             ContentPanel.resizeColumnWidths(table);
-            applyQuickFilter();
+            applyQuickFilter(false);
 
             DatasetProfile queryProfile = DataProfiler.profile(result.data());
             headerRenderer.setDatasetProfile(queryProfile);
@@ -319,7 +380,7 @@ public final class TabularWorkspacePanel extends JPanel {
             table.getTableHeader().repaint();
 
             queryBarPanel.showSuccess(String.format(
-                    Locale.ROOT, "%d row(s) returned in %d ms  (Query Result — Reset to restore full table)",
+                    Locale.ROOT, "%,d row(s) returned in %d ms  (Query Result — Reset to restore full table)",
                     result.rowCount(), result.elapsedMillis()));
             updateCountBadge();
             onStateChanged.run();
@@ -329,17 +390,18 @@ public final class TabularWorkspacePanel extends JPanel {
     }
 
     public void resetQuery() {
-        if (!queryResultActive) {
+        if (!queryResultActive && !fastFilterActive) {
             queryBarPanel.showInfo("Showing full dataset (Table: data"
                     + (tableAlias != null && !tableAlias.equalsIgnoreCase("data") ? " / " + tableAlias : "") + ")");
             return;
         }
         queryResultActive = false;
+        fastFilterActive = false;
         table.setModel(sourceModel);
-        installSorter(sourceModel, sourceSchemas);
+        installSorterIfSmall(sourceModel, sourceSchemas);
         rowNumberHeader.syncWithMainTable(table);
         ContentPanel.resizeColumnWidths(table);
-        applyQuickFilter();
+        applyQuickFilter(false);
         refreshProfilesAndCounts();
         queryBarPanel.showInfo("Restored full dataset (Table: data"
                 + (tableAlias != null && !tableAlias.equalsIgnoreCase("data") ? " / " + tableAlias : "") + ")");
@@ -351,13 +413,21 @@ public final class TabularWorkspacePanel extends JPanel {
         this.parquetMetadata = refreshed.parquetMetadata();
         this.sourceSchemas = DataProfiler.inferSchemas(refreshed);
         this.queryResultActive = false;
+        this.fastFilterActive = false;
 
-        sourceModel.replaceData(refreshed);
+        updatingHeaderCheckbox = true;
+        try {
+            sourceModel.replaceData(refreshed);
+            firstRowHeaderCheckBox.setSelected(sourceModel.hasExplicitColumnNames());
+        } finally {
+            updatingHeaderCheckbox = false;
+        }
+
         table.setModel(sourceModel);
-        installSorter(sourceModel, sourceSchemas);
+        installSorterIfSmall(sourceModel, sourceSchemas);
         rowNumberHeader.syncWithMainTable(table);
         ContentPanel.resizeColumnWidths(table);
-        applyQuickFilter();
+        applyQuickFilter(false);
         populateMetadataAndTemplates();
         refreshProfilesAndCounts();
         onStateChanged.run();
@@ -367,22 +437,15 @@ public final class TabularWorkspacePanel extends JPanel {
         if (document.type() == DocumentType.PARQUET) {
             return sourceData;
         }
-        int rows = sourceModel.getRowCount();
         int cols = sourceModel.getColumnCount();
         List<String> names = new ArrayList<>(cols);
         for (int c = 0; c < cols; c++) {
             names.add(sourceModel.getColumnName(c));
         }
-        List<List<String>> rowList = new ArrayList<>(rows);
-        for (int r = 0; r < rows; r++) {
-            List<String> row = new ArrayList<>(cols);
-            for (int c = 0; c < cols; c++) {
-                Object val = sourceModel.getValueAt(r, c);
-                row.add(val == null ? "" : val.toString());
-            }
-            rowList.add(row);
-        }
-        return new TabularData(names, rowList, sourceModel.hasExplicitColumnNames(), sourceSchemas, parquetMetadata);
+        String[][] cells = sourceModel.getCells();
+        return TabularData.ofOwned(
+                names, cells, cols, sourceModel.hasExplicitColumnNames(),
+                sourceSchemas, parquetMetadata, sourceData.isTruncated(), cells.length);
     }
 
     private void populateMetadataAndTemplates() {
@@ -427,7 +490,16 @@ public final class TabularWorkspacePanel extends JPanel {
         updateCountBadge();
     }
 
-    private void installSorter(CSVTableModel model, List<ColumnSchema> schemas) {
+    private static boolean isLargeModel(CSVTableModel model) {
+        return model.getRowCount() > CSVTable.LARGE_DATASET_THRESHOLD;
+    }
+
+    private void installSorterIfSmall(CSVTableModel model, List<ColumnSchema> schemas) {
+        if (isLargeModel(model)) {
+            // Avoid 1M-row TableRowSorter overhead on EDT; users filter via Enter or SQL Query.
+            table.setRowSorter(null);
+            return;
+        }
         TableRowSorter<CSVTableModel> sorter = new TableRowSorter<>(model);
         for (int c = 0; c < model.getColumnCount(); c++) {
             String type = (schemas != null && c < schemas.size()) ? schemas.get(c).displayType() : "TEXT";
@@ -446,32 +518,83 @@ public final class TabularWorkspacePanel extends JPanel {
     }
 
     @SuppressWarnings("unchecked")
-    private void applyQuickFilter() {
-        if (!(table.getRowSorter() instanceof TableRowSorter<?> rawSorter)) {
+    private void applyQuickFilter(boolean explicitEnter) {
+        String query = searchField.getText();
+        if (table.getRowSorter() instanceof TableRowSorter<?> rawSorter) {
+            TableRowSorter<CSVTableModel> sorter = (TableRowSorter<CSVTableModel>) rawSorter;
+            if (query == null || query.isBlank()) {
+                sorter.setRowFilter(null);
+            } else {
+                String needle = query.toLowerCase(Locale.ROOT);
+                sorter.setRowFilter(new RowFilter<CSVTableModel, Integer>() {
+                    @Override
+                    public boolean include(Entry<? extends CSVTableModel, ? extends Integer> entry) {
+                        int cols = entry.getValueCount();
+                        for (int c = 0; c < cols; c++) {
+                            String val = entry.getStringValue(c);
+                            if (val != null && val.toLowerCase(Locale.ROOT).contains(needle)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                });
+            }
+            rowNumberHeader.syncWithMainTable(table);
+            updateCountBadge();
             return;
         }
-        TableRowSorter<CSVTableModel> sorter = (TableRowSorter<CSVTableModel>) rawSorter;
-        String query = searchField.getText();
+
+        // Fast Mode (> 50k rows): filter directly on Enter or restore when cleared
         if (query == null || query.isBlank()) {
-            sorter.setRowFilter(null);
-        } else {
-            String needle = query.toLowerCase(Locale.ROOT);
-            sorter.setRowFilter(new RowFilter<CSVTableModel, Integer>() {
-                @Override
-                public boolean include(Entry<? extends CSVTableModel, ? extends Integer> entry) {
-                    int cols = entry.getValueCount();
-                    for (int c = 0; c < cols; c++) {
-                        String val = entry.getStringValue(c);
-                        if (val != null && val.toLowerCase(Locale.ROOT).contains(needle)) {
-                            return true;
-                        }
-                    }
-                    return false;
-                }
-            });
+            if (fastFilterActive) {
+                restoreSourceAfterFastFilter();
+            }
+            return;
         }
+        if (!explicitEnter) {
+            return;
+        }
+
+        CSVTableModel baseModel = queryResultActive ? getDisplayedModel() : sourceModel;
+        String needle = query.toLowerCase(Locale.ROOT);
+        String[][] src = baseModel.getCells();
+        int cols = baseModel.getColumnCount();
+        List<String[]> matched = new ArrayList<>();
+        for (String[] row : src) {
+            for (int c = 0; c < row.length; c++) {
+                String val = row[c];
+                if (val != null && val.toLowerCase(Locale.ROOT).contains(needle)) {
+                    matched.add(row);
+                    break;
+                }
+            }
+        }
+        List<String> headers = new ArrayList<>(cols);
+        for (int c = 0; c < cols; c++) {
+            headers.add(baseModel.getColumnName(c));
+        }
+        TabularData filteredData = TabularData.ofOwned(
+                headers, matched.toArray(String[][]::new), cols,
+                baseModel.hasExplicitColumnNames(), sourceSchemas, null, false, matched.size());
+        CSVTableModel filteredModel = new CSVTableModel(filteredData, true);
+        fastFilterActive = true;
+        table.setModel(filteredModel);
+        installSorterIfSmall(filteredModel, sourceSchemas);
         rowNumberHeader.syncWithMainTable(table);
         updateCountBadge();
+        onStateChanged.run();
+    }
+
+    private void restoreSourceAfterFastFilter() {
+        fastFilterActive = false;
+        if (!queryResultActive) {
+            table.setModel(sourceModel);
+            installSorterIfSmall(sourceModel, sourceSchemas);
+            rowNumberHeader.syncWithMainTable(table);
+            updateCountBadge();
+            onStateChanged.run();
+        }
     }
 
     private void selectInspectedColumn(int modelCol) {
@@ -492,13 +615,22 @@ public final class TabularWorkspacePanel extends JPanel {
 
     private void updateCountBadge() {
         int visibleRows = table.getRowCount();
-        int totalRows = table.getModel().getRowCount();
+        int totalRows = fastFilterActive ? sourceModel.getRowCount() : table.getModel().getRowCount();
         int cols = table.getColumnCount();
-        String prefix = queryResultActive ? "[Query] " : "";
+        StringBuilder prefix = new StringBuilder();
+        if (queryResultActive) {
+            prefix.append("[Query] ");
+        } else if (table.isFastMode()) {
+            prefix.append("[Fast Mode] ");
+        }
+        String suffix = sourceData.isTruncated() && !queryResultActive
+                ? String.format(Locale.ROOT, " (capped at %,d of %,d)", sourceData.rowCount(), sourceData.totalRowCount())
+                : "";
         if (visibleRows == totalRows) {
-            countBadge.setText(String.format(Locale.ROOT, "%s%d rows · %d cols", prefix, totalRows, cols));
+            countBadge.setText(String.format(Locale.ROOT, "%s%,d rows · %d cols%s", prefix, totalRows, cols, suffix));
         } else {
-            countBadge.setText(String.format(Locale.ROOT, "%sShowing %d of %d rows · %d cols", prefix, visibleRows, totalRows, cols));
+            countBadge.setText(String.format(Locale.ROOT, "%sShowing %,d of %,d rows · %d cols%s",
+                    prefix, visibleRows, totalRows, cols, suffix));
         }
     }
 
@@ -519,7 +651,7 @@ public final class TabularWorkspacePanel extends JPanel {
             return 0;
         }
         if (sa.isEmpty()) {
-            return 1; // Blanks sort last
+            return 1;
         }
         if (sb.isEmpty()) {
             return -1;

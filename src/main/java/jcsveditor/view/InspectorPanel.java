@@ -209,10 +209,18 @@ public final class InspectorPanel extends JPanel {
             return;
         }
 
-        datasetStatsLabel.setText(String.format(
-                Locale.ROOT,
-                "%d rows · %d cols · %.1f%% missing",
-                profile.rowCount(), profile.columnCount(), profile.missingCellRatio() * 100.0));
+        if (profile.sampled()) {
+            datasetStatsLabel.setText(String.format(
+                    Locale.ROOT,
+                    "%,d rows · %d cols · %.1f%% missing (%,d sampled)",
+                    profile.rowCount(), profile.columnCount(),
+                    profile.missingCellRatio() * 100.0, profile.sampledRowCount()));
+        } else {
+            datasetStatsLabel.setText(String.format(
+                    Locale.ROOT,
+                    "%,d rows · %d cols · %.1f%% missing",
+                    profile.rowCount(), profile.columnCount(), profile.missingCellRatio() * 100.0));
+        }
 
         int prevSelection = columnList.getSelectedIndex();
         updatingSelection = true;

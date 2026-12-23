@@ -150,6 +150,14 @@ final class TableOperations {
                     JOptionPane.INFORMATION_MESSAGE);
             return null;
         }
+        if (workspace != null && workspace.isFastFilterActive()) {
+            JOptionPane.showMessageDialog(
+                    contentPanel,
+                    "Editing is disabled while viewing a Fast Mode filtered view. Click Clear Filter first.",
+                    "Filtered View",
+                    JOptionPane.INFORMATION_MESSAGE);
+            return null;
+        }
         Component selected = contentPanel.getSelectedComponent();
         if (!(selected instanceof JTable table) || !(table.getModel() instanceof CSVTableModel model)) {
             JOptionPane.showMessageDialog(contentPanel, "This action is only available for tabular files.");

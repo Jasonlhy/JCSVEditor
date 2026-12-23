@@ -1,6 +1,7 @@
 package jcsveditor.query;
 
 import jcsveditor.analytics.DataProfiler;
+import jcsveditor.io.StringPool;
 import jcsveditor.model.ColumnSchema;
 import jcsveditor.model.TabularData;
 
@@ -25,16 +26,16 @@ import java.util.regex.Pattern;
  * Executes read-only ANSI SQL queries against in-memory {@link TabularData} (Parquet or CSV)
  * using an isolated ephemeral H2 database.
  *
- * <p>The dataset is always exposed as table {@code data} (and optionally an alias matching
- * the file's base name). If the user enters a bare filter predicate such as
- * {@code salary > 120000 AND active = true}, it is automatically expanded to
- * {@code SELECT * FROM data WHERE salary > 120000 AND active = true}.</p>
+ * <p>Optimized for large datasets (up to 1,000,000 rows) with batched inserts, zero-copy cell reads,
+ * and string deduplication on query results.</p>
  */
 public final class TabularQueryEngine {
     public static final String DEFAULT_TABLE_NAME = "data";
 
     private static final String H2_URL =
             "jdbc:h2:mem:;DATABASE_TO_UPPER=false;CASE_INSENSITIVE_IDENTIFIERS=TRUE";
+
+    private static final int BATCH_SIZE = 5_000;
 
     private static final Pattern FORBIDDEN_FUNCTIONS = Pattern.compile(
             "(?i)\\b(CSVREAD|CSVWRITE|FILE_READ|FILE_WRITE|LINK_SCHEMA|RUNSCRIPT|SCRIPT|BACKUP)\\s*\\(");
@@ -54,10 +55,10 @@ public final class TabularQueryEngine {
         List<ColumnSchema> schemas = DataProfiler.inferSchemas(source);
         int colCount = source.columnCount();
         List<String> colNames = resolveColumnNames(source, colCount);
-        List<SqlColumnKind> colKinds = new ArrayList<>(colCount);
+        SqlColumnKind[] colKinds = new SqlColumnKind[colCount];
         for (int i = 0; i < colCount; i++) {
             String type = i < schemas.size() ? schemas.get(i).displayType() : "TEXT";
-            colKinds.add(mapSqlKind(type));
+            colKinds[i] = mapSqlKind(type);
         }
 
         try (Connection conn = DriverManager.getConnection(H2_URL, "sa", "")) {
@@ -82,7 +83,6 @@ public final class TabularQueryEngine {
             return "SELECT * FROM " + DEFAULT_TABLE_NAME;
         }
 
-        // Reject multi-statement batches (ignoring semicolons inside single-quoted string literals)
         if (containsUnquotedSemicolon(trimmed)) {
             throw new QueryException("Only a single read-only SQL statement is allowed.");
         }
@@ -144,7 +144,7 @@ public final class TabularQueryEngine {
             Connection conn,
             TabularData source,
             List<String> colNames,
-            List<SqlColumnKind> colKinds,
+            SqlColumnKind[] colKinds,
             String tableAlias) throws SQLException {
 
         int colCount = colNames.size();
@@ -164,7 +164,7 @@ public final class TabularQueryEngine {
                 ddl.append(", ");
                 placeholders.append(", ");
             }
-            ddl.append(quoteId(colNames.get(i))).append(' ').append(colKinds.get(i).h2Type);
+            ddl.append(quoteId(colNames.get(i))).append(' ').append(colKinds[i].h2Type);
             placeholders.append('?');
         }
         ddl.append(')');
@@ -178,7 +178,8 @@ public final class TabularQueryEngine {
             }
         }
 
-        if (source.rowCount() == 0) {
+        int rowCount = source.rowCount();
+        if (rowCount == 0) {
             return;
         }
 
@@ -186,14 +187,13 @@ public final class TabularQueryEngine {
         conn.setAutoCommit(false);
         try (PreparedStatement ps = conn.prepareStatement(insertSql)) {
             int batchCount = 0;
-            for (List<String> row : source.rows()) {
+            for (int r = 0; r < rowCount; r++) {
                 for (int c = 0; c < colCount; c++) {
-                    String value = c < row.size() ? row.get(c) : "";
-                    bindValue(ps, c + 1, value, colKinds.get(c));
+                    bindValue(ps, c + 1, source.cellAt(r, c), colKinds[c]);
                 }
                 ps.addBatch();
                 batchCount++;
-                if (batchCount % 1000 == 0) {
+                if (batchCount % BATCH_SIZE == 0) {
                     ps.executeBatch();
                 }
             }
@@ -220,7 +220,6 @@ public final class TabularQueryEngine {
                 case VARCHAR -> ps.setString(paramIndex, raw);
             }
         } catch (RuntimeException ex) {
-            // Gracefully fall back to NULL if an unexpected non-conforming cell appears in an inferred column
             ps.setNull(paramIndex, kind.jdbcType);
         }
     }
@@ -240,16 +239,22 @@ public final class TabularQueryEngine {
                 resultSchemas.add(ColumnSchema.inferred(label, simplifyH2Type(typeName)));
             }
 
-            List<List<String>> rows = new ArrayList<>();
+            List<String[]> rows = new ArrayList<>();
+            StringPool pool = new StringPool();
+            boolean truncated = false;
             while (rs.next()) {
-                List<String> row = new ArrayList<>(cols);
+                if (rows.size() >= TabularData.DEFAULT_MAX_ROWS) {
+                    truncated = true;
+                    break;
+                }
+                String[] row = new String[cols];
                 for (int c = 1; c <= cols; c++) {
-                    Object obj = rs.getObject(c);
-                    row.add(formatSqlValue(obj));
+                    row[c - 1] = pool.deduplicate(formatSqlValue(rs.getObject(c)));
                 }
                 rows.add(row);
             }
-            return new TabularData(headers, rows, true, resultSchemas, null);
+            String[][] grid = rows.toArray(String[][]::new);
+            return TabularData.ofOwned(headers, grid, cols, true, resultSchemas, null, truncated, grid.length);
         }
     }
 
@@ -277,7 +282,7 @@ public final class TabularQueryEngine {
         if (upper.contains("DEC") || upper.contains("NUMERIC")) {
             return "DECIMAL";
         }
-        if (upper.contains("DOUBLE") || upper.contains("FLOAT") || upper.contains("REAL")) {
+        if (upper.contains("DOUBLE") || upper.contains("FLOAT") || upper.equals("REAL")) {
             return "DOUBLE";
         }
         return upper;

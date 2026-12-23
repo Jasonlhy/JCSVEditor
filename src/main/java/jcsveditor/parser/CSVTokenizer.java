@@ -3,6 +3,7 @@ package jcsveditor.parser;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -10,11 +11,12 @@ import java.nio.file.Path;
 import java.util.Objects;
 
 /**
- * Character-level streaming tokenizer for CSV inputs.
+ * Character-level streaming tokenizer for CSV inputs using a 64 KB buffer for fast large-file reading.
  * Handles Windows ({@code \r\n}), Unix ({@code \n}), and legacy Mac ({@code \r}) line endings
  * and strips a leading UTF-8 Byte Order Mark (BOM) when present.
  */
 public class CSVTokenizer implements AutoCloseable {
+    private static final int BUFFER_SIZE = 65_536;
     private static final int CARRIAGE_RETURN = '\r';
     private static final int NEW_LINE = '\n';
     private static final int UTF8_BOM = '\uFEFF';
@@ -35,7 +37,9 @@ public class CSVTokenizer implements AutoCloseable {
     public CSVTokenizer(Path path, Charset charset) throws IOException {
         Objects.requireNonNull(path, "path must not be null");
         Objects.requireNonNull(charset, "charset must not be null");
-        this.reader = Files.newBufferedReader(path, charset);
+        this.reader = new BufferedReader(
+                new InputStreamReader(Files.newInputStream(path), charset),
+                BUFFER_SIZE);
     }
 
     public CSVTokenizer(String path) throws IOException {

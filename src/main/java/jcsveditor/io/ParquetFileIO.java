@@ -39,9 +39,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Reads Apache Parquet files and their full footer metadata/schema into {@link TabularData}
- * using {@link LocalInputFile}, {@link PlainParquetConfiguration}, and {@link LocalCompressionCodecFactory}
- * so no Hadoop cluster configuration or native Hadoop binaries are required.
+ * Reads Apache Parquet files (up to 1,000,000 rows by default) and their full footer metadata/schema
+ * into {@link TabularData} using {@link LocalInputFile}, {@link PlainParquetConfiguration},
+ * and {@link LocalCompressionCodecFactory} so no Hadoop cluster configuration or native Hadoop binaries are required.
  */
 public final class ParquetFileIO {
     private ParquetFileIO() {
@@ -64,10 +64,10 @@ public final class ParquetFileIO {
     }
 
     /**
-     * Reads all rows and full footer metadata/schema from a Parquet file.
+     * Reads up to {@link TabularData#DEFAULT_MAX_ROWS} (1,000,000) rows and full footer metadata/schema from a Parquet file.
      */
     public static TabularData read(Path path) throws IOException {
-        return read(path, Integer.MAX_VALUE);
+        return read(path, TabularData.DEFAULT_MAX_ROWS);
     }
 
     /**
@@ -91,14 +91,17 @@ public final class ParquetFileIO {
             int fieldCount = schema.getFieldCount();
 
             List<String> headers = new ArrayList<>(fieldCount);
-            List<Type> fieldTypes = new ArrayList<>(fieldCount);
+            Type[] fieldTypes = new Type[fieldCount];
             for (int i = 0; i < fieldCount; i++) {
                 Type fieldType = schema.getType(i);
                 headers.add(fieldType.getName());
-                fieldTypes.add(fieldType);
+                fieldTypes[i] = fieldType;
             }
 
-            List<List<String>> rows = new ArrayList<>();
+            int expectedRows = (int) Math.min(metadata.totalRows(), maxRows);
+            List<String[]> rows = new ArrayList<>(Math.max(16, expectedRows));
+            StringPool pool = new StringPool();
+
             if (maxRows > 0 && fieldCount > 0) {
                 MessageColumnIO columnIO = new ColumnIOFactory().getColumnIO(schema);
                 PageReadStore pages;
@@ -108,16 +111,27 @@ public final class ParquetFileIO {
                             columnIO.getRecordReader(pages, new GroupRecordConverter(schema));
                     for (long r = 0; r < rowCount && rows.size() < maxRows; r++) {
                         Group group = recordReader.read();
-                        List<String> row = new ArrayList<>(fieldCount);
+                        String[] row = new String[fieldCount];
                         for (int col = 0; col < fieldCount; col++) {
-                            row.add(ParquetValueFormatter.formatField(group, col, fieldTypes.get(col)));
+                            row[col] = pool.deduplicate(
+                                    ParquetValueFormatter.formatField(group, col, fieldTypes[col]));
                         }
                         rows.add(row);
                     }
                 }
             }
 
-            return TabularData.withParquetMetadata(headers, rows, metadata);
+            String[][] cellArray = rows.toArray(String[][]::new);
+            boolean truncated = metadata.totalRows() > cellArray.length;
+            return TabularData.ofOwned(
+                    headers,
+                    cellArray,
+                    fieldCount,
+                    true,
+                    metadata.columns(),
+                    metadata,
+                    truncated,
+                    metadata.totalRows());
         } catch (RuntimeException ex) {
             throw new IOException("Failed to read Parquet file: " + path + " (" + ex.getMessage() + ")", ex);
         }
@@ -140,7 +154,6 @@ public final class ParquetFileIO {
         long totalCompressed = 0L;
         long totalUncompressed = 0L;
 
-        // Collect codecs and encodings per top-level column across row groups
         Map<String, Set<String>> columnCodecs = new LinkedHashMap<>();
         Map<String, Set<String>> columnEncodings = new LinkedHashMap<>();
         List<RowGroupInfo> rowGroups = new ArrayList<>(blocks.size());
@@ -174,7 +187,6 @@ public final class ParquetFileIO {
                     String.join(", ", blockCodecs)));
         }
 
-        // Map top-level column name -> max def/rep levels from column descriptors
         Map<String, Integer> maxDefByTopCol = new LinkedHashMap<>();
         Map<String, Integer> maxRepByTopCol = new LinkedHashMap<>();
         for (ColumnDescriptor desc : schema.getColumns()) {

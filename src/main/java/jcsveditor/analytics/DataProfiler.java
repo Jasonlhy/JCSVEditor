@@ -17,8 +17,12 @@ import java.util.Map;
 /**
  * Computes Data Wrangler-style dataset summaries, column profiles, type inference,
  * numeric statistics, top value frequencies, and distribution histograms.
+ *
+ * <p>For very large datasets (&gt; 50,000 rows, up to 1,000,000 rows), automatically
+ * profiles an evenly spaced stride sample of 50,000 rows so the UI remains instant.</p>
  */
 public final class DataProfiler {
+    public static final int MAX_EXACT_PROFILE_ROWS = 50_000;
     private static final int TOP_VALUES_LIMIT = 8;
     private static final int HISTOGRAM_BINS = 8;
 
@@ -28,46 +32,48 @@ public final class DataProfiler {
     public static DatasetProfile profile(TabularData data) {
         int rows = data.rowCount();
         int cols = data.columnCount();
-        List<String> colNames = new ArrayList<>(cols);
-        for (int c = 0; c < cols; c++) {
-            colNames.add(c < data.columnNames().size() ? data.columnNames().get(c) : spreadsheetColumnName(c));
-        }
+        boolean sampled = rows > MAX_EXACT_PROFILE_ROWS;
+        int[] sampleIndices = buildSampleIndices(rows);
+        int sampleCount = sampleIndices.length;
 
         List<ColumnProfile> profiles = new ArrayList<>(cols);
-        long missingTotal = 0;
+        long missingInSample = 0;
         for (int c = 0; c < cols; c++) {
-            List<String> values = new ArrayList<>(rows);
-            for (int r = 0; r < rows; r++) {
-                values.add(data.rows().get(r).get(c));
-            }
+            final int colIdx = c;
+            String name = c < data.columnNames().size() ? data.columnNames().get(c) : spreadsheetColumnName(c);
             ColumnSchema schema = c < data.columnSchemas().size() ? data.columnSchemas().get(c) : null;
-            ColumnProfile cp = profileColumn(c, colNames.get(c), schema, values);
-            missingTotal += cp.missingCount();
+            ColumnProfile cp = profileColumn(c, name, schema, sampleIndices, r -> data.cellAt(r, colIdx));
+            missingInSample += cp.missingCount();
             profiles.add(cp);
         }
 
-        return new DatasetProfile(rows, cols, (long) rows * cols, missingTotal, List.copyOf(profiles));
+        long totalSampleCells = (long) sampleCount * cols;
+        return new DatasetProfile(rows, cols, totalSampleCells, missingInSample, List.copyOf(profiles), sampled, sampleCount);
     }
 
     public static DatasetProfile profile(TableModel model, List<ColumnSchema> schemas) {
         int rows = model.getRowCount();
         int cols = model.getColumnCount();
+        boolean sampled = rows > MAX_EXACT_PROFILE_ROWS;
+        int[] sampleIndices = buildSampleIndices(rows);
+        int sampleCount = sampleIndices.length;
+
         List<ColumnProfile> profiles = new ArrayList<>(cols);
-        long missingTotal = 0;
+        long missingInSample = 0;
 
         for (int c = 0; c < cols; c++) {
-            List<String> values = new ArrayList<>(rows);
-            for (int r = 0; r < rows; r++) {
-                Object val = model.getValueAt(r, c);
-                values.add(val == null ? "" : val.toString());
-            }
+            final int colIdx = c;
             ColumnSchema schema = (schemas != null && c < schemas.size()) ? schemas.get(c) : null;
-            ColumnProfile cp = profileColumn(c, model.getColumnName(c), schema, values);
-            missingTotal += cp.missingCount();
+            ColumnProfile cp = profileColumn(c, model.getColumnName(c), schema, sampleIndices, r -> {
+                Object val = model.getValueAt(r, colIdx);
+                return val == null ? "" : val.toString();
+            });
+            missingInSample += cp.missingCount();
             profiles.add(cp);
         }
 
-        return new DatasetProfile(rows, cols, (long) rows * cols, missingTotal, List.copyOf(profiles));
+        long totalSampleCells = (long) sampleCount * cols;
+        return new DatasetProfile(rows, cols, totalSampleCells, missingInSample, List.copyOf(profiles), sampled, sampleCount);
     }
 
     public static List<ColumnSchema> inferSchemas(TabularData data) {
@@ -82,8 +88,31 @@ public final class DataProfiler {
         return List.copyOf(inferred);
     }
 
-    private static ColumnProfile profileColumn(int index, String name, ColumnSchema schema, List<String> values) {
-        int total = values.size();
+    @FunctionalInterface
+    private interface CellAccessor {
+        String get(int rowIndex);
+    }
+
+    private static int[] buildSampleIndices(int rowCount) {
+        if (rowCount <= MAX_EXACT_PROFILE_ROWS) {
+            int[] indices = new int[rowCount];
+            for (int i = 0; i < rowCount; i++) {
+                indices[i] = i;
+            }
+            return indices;
+        }
+        int[] indices = new int[MAX_EXACT_PROFILE_ROWS];
+        double step = (double) rowCount / MAX_EXACT_PROFILE_ROWS;
+        for (int i = 0; i < MAX_EXACT_PROFILE_ROWS; i++) {
+            indices[i] = Math.min(rowCount - 1, (int) (i * step));
+        }
+        return indices;
+    }
+
+    private static ColumnProfile profileColumn(
+            int index, String name, ColumnSchema schema, int[] rowIndices, CellAccessor accessor) {
+
+        int total = rowIndices.length;
         int missing = 0;
         Map<String, Integer> freq = new HashMap<>();
         List<Double> numbers = new ArrayList<>();
@@ -94,7 +123,8 @@ public final class DataProfiler {
         String minStr = null;
         String maxStr = null;
 
-        for (String raw : values) {
+        for (int r : rowIndices) {
+            String raw = accessor.get(r);
             if (raw == null || raw.isEmpty()) {
                 missing++;
                 continue;
@@ -116,7 +146,6 @@ public final class DataProfiler {
                 allDate = false;
             }
             if (allNumeric) {
-                // Treat leading-zero identifiers like "00101" as text unless schema explicitly marks numeric
                 if (schema == null && hasLeadingZeroCode(trimmed)) {
                     allNumeric = false;
                     allInteger = false;
@@ -158,7 +187,6 @@ public final class DataProfiler {
             dataType = "TEXT";
         }
 
-        // Compute numeric stats only if column is numeric (either by schema or inferred) and has numeric values
         boolean schemaIsNumeric = schema != null && isNumericSchemaType(schema.displayType());
         boolean computeNumeric = nonNull > 0 && allNumeric && !numbers.isEmpty()
                 && (schema == null || schemaIsNumeric);
