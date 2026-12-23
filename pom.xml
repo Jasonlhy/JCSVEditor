@@ -148,7 +148,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven-surefire-plugin.version}</version>
                 <configuration>
-                    <argLine>-Djava.awt.headless=true -Xmx2g</argLine>
+                    <argLine>-Djava.awt.headless=true -Xmx6g</argLine>
                 </configuration>
             </plugin>
 

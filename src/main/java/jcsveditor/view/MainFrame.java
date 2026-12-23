@@ -6,6 +6,7 @@ import jcsveditor.io.DocumentIO;
 import jcsveditor.model.DocumentStore;
 import jcsveditor.model.DocumentType;
 import jcsveditor.model.OpenDocument;
+import jcsveditor.model.TabularData;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -163,6 +164,8 @@ public final class MainFrame extends JFrame {
         Action selectRowAction = action("Select Entire Row", null, null, null, () -> withSelectedTable(CSVTable::selectEntireSelectedRows));
         Action selectAllAction = action("Select All", null, KeyEvent.VK_A,
                 KeyStroke.getKeyStroke(KeyEvent.VK_A, shortcutMask), this::selectAllInCurrentComponent);
+        Action goToRowAction = action("Go to Row...", null, KeyEvent.VK_G,
+                KeyStroke.getKeyStroke(KeyEvent.VK_G, shortcutMask), this::promptGoToRow);
 
         // Help actions
         Action toggleTextAction = action("Show Toolbar Labels", "text.gif", KeyEvent.VK_T, null, this::toggleToolbarLabels);
@@ -177,7 +180,7 @@ public final class MainFrame extends JFrame {
                 newTxtAction, newCsvAction, openAction, saveAction, saveAsAction, saveAllAction,
                 closeAction, closeAllAction,
                 copySelectionAction, copyCellAction, copyRowTsvAction, copyRowCsvAction,
-                copyRowCsvHeaderAction, selectRowAction, selectAllAction,
+                copyRowCsvHeaderAction, selectRowAction, selectAllAction, goToRowAction,
                 addUpperRowAction, addLowerRowAction, removeRowAction,
                 addLeftColAction, addRightColAction, removeColAction, clearCellAction, newCellAction,
                 refreshAction, toggleQueryBarAction, toggleInspectorAction, showSummaryAction,
@@ -322,13 +325,47 @@ public final class MainFrame extends JFrame {
         }
     }
 
+    private void promptGoToRow() {
+        Component selected = contentPanel.getSelectedComponent();
+        if (!(selected instanceof CSVTable table) || table.getRowCount() == 0) {
+            return;
+        }
+        int totalRows = table.getRowCount();
+        String input = JOptionPane.showInputDialog(
+                this,
+                String.format("Enter row number (1 - %,d):", totalRows),
+                "Go to Row",
+                JOptionPane.PLAIN_MESSAGE);
+        if (input == null || input.isBlank()) {
+            return;
+        }
+        try {
+            int rowNum = Integer.parseInt(input.trim().replace(",", ""));
+            if (rowNum < 1 || rowNum > totalRows) {
+                JOptionPane.showMessageDialog(
+                        this,
+                        String.format("Row number must be between 1 and %,d.", totalRows),
+                        "Go to Row",
+                        JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            table.scrollToRow(rowNum);
+        } catch (NumberFormatException ex) {
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Please enter a valid integer row number.",
+                    "Go to Row",
+                    JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
     private JMenuBar buildMenuBar(
             Action newTxtAction, Action newCsvAction, Action openAction,
             Action saveAction, Action saveAsAction, Action saveAllAction,
             Action closeAction, Action closeAllAction,
             Action copySelectionAction, Action copyCellAction,
             Action copyRowTsvAction, Action copyRowCsvAction, Action copyRowCsvHeaderAction,
-            Action selectRowAction, Action selectAllAction,
+            Action selectRowAction, Action selectAllAction, Action goToRowAction,
             Action addUpperRowAction, Action addLowerRowAction, Action removeRowAction,
             Action addLeftColAction, Action addRightColAction, Action removeColAction,
             Action clearCellAction, Action newCellAction, Action refreshAction,
@@ -364,6 +401,8 @@ public final class MainFrame extends JFrame {
         editMenu.addSeparator();
         editMenu.add(new JMenuItem(selectRowAction));
         editMenu.add(new JMenuItem(selectAllAction));
+        editMenu.addSeparator();
+        editMenu.add(new JMenuItem(goToRowAction));
 
         JMenu tableMenu = new JMenu("Table");
         JMenu rowMenu = new JMenu("Row");
@@ -663,7 +702,7 @@ public final class MainFrame extends JFrame {
             }
         }
         if (ws != null && ws.isTruncated()) {
-            sb.append("  |  Capped at 1,000,000 rows");
+            sb.append(String.format("  |  Capped at %,d rows", TabularData.DEFAULT_MAX_ROWS));
         }
         if (ws != null && ws.isQueryResultActive()) {
             sb.append("  |  SQL Query Result");

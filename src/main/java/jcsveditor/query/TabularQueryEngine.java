@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * Executes read-only ANSI SQL queries against in-memory {@link TabularData} (Parquet or CSV)
  * using an isolated ephemeral H2 database.
  *
- * <p>Optimized for large datasets (up to 1,000,000 rows) with batched inserts, zero-copy cell reads,
+ * <p>Optimized for large datasets (up to 3,000,000 rows) with batched inserts, zero-copy cell reads,
  * and string deduplication on query results.</p>
  */
 public final class TabularQueryEngine {
@@ -249,7 +249,7 @@ public final class TabularQueryEngine {
                 }
                 String[] row = new String[cols];
                 for (int c = 1; c <= cols; c++) {
-                    row[c - 1] = pool.deduplicate(formatSqlValue(rs.getObject(c)));
+                    row[c - 1] = pool.deduplicate(c - 1, formatSqlValue(rs.getObject(c)));
                 }
                 rows.add(row);
             }

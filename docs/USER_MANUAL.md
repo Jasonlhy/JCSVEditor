@@ -34,13 +34,13 @@ This creates a self-contained runnable JAR at `target/JCSVEditor.jar`.
 ### Start JCSVEditor
 
 ```bash
-java -jar target/JCSVEditor.jar
+java -Xmx8g -jar target/JCSVEditor.jar
 ```
 
 You can also pass one or more `.csv`, `.parquet`, or `.txt` files directly on the command line to open them immediately:
 
 ```bash
-java -jar target/JCSVEditor.jar sample/utf8_multiple_line.csv sample/employees.parquet
+java -Xmx8g -jar target/JCSVEditor.jar sample/utf8_multiple_line.csv sample/employees.parquet
 ```
 
 ---
@@ -166,12 +166,13 @@ In the screenshot above, JCSVEditor is running in **Dark Theme** displaying an a
 - **Automatic Header Detection**: When opening a `.csv` file whose first row looks like column headers, JCSVEditor automatically promotes row 1 to the grid's column names (and uses those names in the Data Inspector and SQL Query autocomplete).
 - **First Row is Header Checkbox**: Toggle **First Row is Header** in the top filter bar anytime to promote row 1 to column names or demote column names back into row 1. Saving a CSV with explicit headers writes the header row automatically.
 
-### Large Files (Up to 1,000,000 Rows & Fast Mode)
-- Both **CSV** and **Apache Parquet** files load up to **1,000,000 rows** using compact `String[][]` storage and bounded string deduplication (pass `-Xmx2g` when launching the standalone JAR; prebuilt installers and launcher scripts include `-Xmx2g` automatically).
+### Large Files (Up to 3,000,000 Rows & Fast Mode)
+- Both **CSV** and **Apache Parquet** files load up to **3,000,000 rows** using compact `String[][]` storage and per-column bounded string deduplication (pass `-Xmx8g` when launching the standalone JAR; prebuilt installers and launcher scripts include `-Xmx8g` automatically).
 - When a file exceeds **50,000 rows**, JCSVEditor automatically activates **Fast Mode**:
   - Disables rich cell highlighting and multi-line `JTextArea` rendering in favor of a lightweight single-line renderer for smooth scrolling.
   - Switches Data Inspector column profiling to fast 50,000-row stride sampling (indicated by `(50,000 sampled)`).
   - Runs quick filters when you press **`Enter`** instead of on every keystroke.
+  - Use **Edit → Go to Row… (`Ctrl+G`)** to jump straight to any row number.
 
 ### Selecting & Copying Cells and Rows (CSV & Parquet)
 - **Single Cell**: Click any cell and press **`Ctrl+C` (`Cmd+C`)** to copy the exact raw cell value (without extra quotes or trailing newlines).
@@ -182,7 +183,8 @@ In the screenshot above, JCSVEditor is running in **Dark Theme** displaying an a
   - **Copy Selected Cells (TSV)**
   - **Copy Row (TSV)** / **Copy Row (CSV)** / **Copy Row with Headers (CSV)**
   - **Copy Column Values**
-  - **Select Entire Row** / **Select All**
+  - **Select Entire Row** / **Select All** / **Go to Row… (`Ctrl+G`)**
+- Copying more than 200,000 cells prompts for confirmation to protect against accidental huge clipboard allocations.
 
 ### CSV & Plain Text Editing
 - **Leading Zeros & Raw Text**: CSV cells are always edited and saved as raw text — values like `00101` are never silently converted to numbers.
@@ -207,6 +209,7 @@ In the screenshot above, JCSVEditor is running in **Dark Theme** displaying an a
 | `Ctrl+W` (`Cmd+W`) | Close active tab |
 | `Ctrl+C` (`Cmd+C`) | Copy selected cell (raw value), cell block (TSV), or text selection |
 | `Ctrl+A` (`Cmd+A`) | Select all cells in active grid (or all text in focused editor) |
+| `Ctrl+G` (`Cmd+G`) | Go to Row… (jump to a specific 1-based row number) |
 | `F5` | Refresh active file from disk |
 | `Ctrl+Q` (`Cmd+Q`) | Toggle SQL Query bar |
 | `Ctrl+I` (`Cmd+I`) | Toggle Data Wrangler Inspector panel |

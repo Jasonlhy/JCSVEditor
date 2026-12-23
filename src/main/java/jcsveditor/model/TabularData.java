@@ -9,13 +9,13 @@ import java.util.Objects;
 
 /**
  * Memory-efficient tabular dataset backed directly by a compact {@code String[][]} grid,
- * designed to hold up to 1,000,000 rows cleanly without redundant collection copies.
+ * designed to hold up to 3,000,000 rows cleanly without redundant collection copies.
  */
 public final class TabularData {
     /**
      * Default maximum number of rows loaded into memory for large CSV and Parquet files.
      */
-    public static final int DEFAULT_MAX_ROWS = 1_000_000;
+    public static final int DEFAULT_MAX_ROWS = 3_000_000;
 
     private final List<String> columnNames;
     private final String[][] cells;

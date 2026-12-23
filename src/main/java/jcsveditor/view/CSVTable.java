@@ -7,6 +7,7 @@ import javax.swing.DefaultCellEditor;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
@@ -20,6 +21,7 @@ import javax.swing.table.TableModel;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Font;
+import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
@@ -32,12 +34,13 @@ import java.util.Objects;
  * <ul>
  *   <li>Cell, rectangular block, and full-row selection</li>
  *   <li>{@code Ctrl+C} / {@code Cmd+C} copying (raw single-cell value or TSV block) and right-click Copy context menu</li>
- *   <li>Automatic <b>Fast Mode</b> (&gt; 50,000 rows, up to 1,000,000 rows) that disables rich highlighting and
+ *   <li>Automatic <b>Fast Mode</b> (&gt; 50,000 rows, up to 3,000,000 rows) that disables rich highlighting and
  *       multi-line renderer overhead for smooth scrolling</li>
  * </ul>
  */
 public final class CSVTable extends JTable {
     public static final int LARGE_DATASET_THRESHOLD = 50_000;
+    private static final long LARGE_COPY_CELL_THRESHOLD = 200_000L;
 
     private final FastCellRenderer fastRenderer = new FastCellRenderer();
     private final RichCellRenderer richRenderer = new RichCellRenderer();
@@ -115,7 +118,28 @@ public final class CSVTable extends JTable {
         }
     }
 
+    /**
+     * Jumps directly to a 1-based row number, selects that row, and scrolls it into view.
+     */
+    public void scrollToRow(int oneBasedRow) {
+        int totalRows = getRowCount();
+        int totalCols = getColumnCount();
+        if (totalRows <= 0 || totalCols <= 0) {
+            return;
+        }
+        int targetRow = Math.max(0, Math.min(totalRows - 1, oneBasedRow - 1));
+        int targetCol = Math.max(0, getSelectedColumn());
+        setRowSelectionInterval(targetRow, targetRow);
+        setColumnSelectionInterval(0, totalCols - 1);
+        Rectangle rect = getCellRect(targetRow, targetCol, true);
+        scrollRectToVisible(rect);
+    }
+
     public void copySelectionToClipboard() {
+        long cellCount = (long) getSelectedRowCount() * getSelectedColumnCount();
+        if (!confirmLargeCopy(cellCount)) {
+            return;
+        }
         copyText(TableCopyFormatter.formatSelection(this));
     }
 
@@ -129,23 +153,26 @@ public final class CSVTable extends JTable {
 
     public void copySelectedRowsTsv(boolean includeHeaders) {
         int[] rows = getSelectedRows();
-        if (rows.length > 0) {
-            copyText(TableCopyFormatter.formatRowsTsv(this, rows, includeHeaders));
+        if (rows.length == 0 || !confirmLargeCopy((long) rows.length * getColumnCount())) {
+            return;
         }
+        copyText(TableCopyFormatter.formatRowsTsv(this, rows, includeHeaders));
     }
 
     public void copySelectedRowsCsv(boolean includeHeaders) {
         int[] rows = getSelectedRows();
-        if (rows.length > 0) {
-            copyText(TableCopyFormatter.formatRowsCsv(this, rows, includeHeaders));
+        if (rows.length == 0 || !confirmLargeCopy((long) rows.length * getColumnCount())) {
+            return;
         }
+        copyText(TableCopyFormatter.formatRowsCsv(this, rows, includeHeaders));
     }
 
     public void copySelectedColumnToClipboard() {
         int col = getSelectedColumn();
-        if (col >= 0) {
-            copyText(TableCopyFormatter.formatColumnValues(this, col));
+        if (col < 0 || !confirmLargeCopy(getRowCount())) {
+            return;
         }
+        copyText(TableCopyFormatter.formatColumnValues(this, col));
     }
 
     public void selectEntireSelectedRows() {
@@ -155,6 +182,19 @@ public final class CSVTable extends JTable {
             return;
         }
         setColumnSelectionInterval(0, cols - 1);
+    }
+
+    private boolean confirmLargeCopy(long cellCount) {
+        if (cellCount <= LARGE_COPY_CELL_THRESHOLD) {
+            return true;
+        }
+        int choice = JOptionPane.showConfirmDialog(
+                this,
+                String.format("You are about to copy %,d cells to the clipboard. This may use significant memory.%nContinue?", cellCount),
+                "Confirm Large Copy",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        return choice == JOptionPane.YES_OPTION;
     }
 
     private JPopupMenu buildContextMenu() {
@@ -213,6 +253,13 @@ public final class CSVTable extends JTable {
 
         @Override
         protected Transferable createTransferable(JComponent c) {
+            if (c instanceof CSVTable csvTable) {
+                long cellCount = (long) csvTable.getSelectedRowCount() * csvTable.getSelectedColumnCount();
+                if (!csvTable.confirmLargeCopy(cellCount)) {
+                    return null;
+                }
+                return new StringSelection(TableCopyFormatter.formatSelection(csvTable));
+            }
             if (c instanceof JTable table) {
                 return new StringSelection(TableCopyFormatter.formatSelection(table));
             }

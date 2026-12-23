@@ -15,7 +15,7 @@ import java.util.Objects;
 
 /**
  * Streaming RFC 4180-compatible CSV parser supporting quoted fields, escaped quotes ({@code ""}),
- * embedded line breaks, CRLF/LF/CR line endings, and up to 1,000,000 rows with low heap overhead.
+ * embedded line breaks, CRLF/LF/CR line endings, and up to 3,000,000 rows with low heap overhead.
  */
 public class CSVParser implements AutoCloseable {
     private final CSVTokenizer token;
@@ -130,7 +130,7 @@ public class CSVParser implements AutoCloseable {
             if (current == '"') {
                 token.next();
                 readEscapedValue(builder);
-                cellValues.add(pool.deduplicate(builder.toString()));
+                cellValues.add(pool.deduplicate(cellValues.size(), builder.toString()));
             } else if (current == ',') {
                 token.next();
                 while (!token.isEOL() && !token.isEOF() && token.peek() == ',') {
@@ -142,7 +142,7 @@ public class CSVParser implements AutoCloseable {
                 }
             } else {
                 readNonEscapedValue(builder);
-                cellValues.add(pool.deduplicate(builder.toString()));
+                cellValues.add(pool.deduplicate(cellValues.size(), builder.toString()));
             }
         } while (!token.isEOL() && !token.isEOF());
 

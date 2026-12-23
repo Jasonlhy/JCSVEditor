@@ -13,9 +13,9 @@ if %errorlevel% neq 0 (
         pause
         exit /b 1
     )
-    start "" java -Xmx2g -jar "%JAR_FILE%" %*
+    start "" java -Xmx8g -jar "%JAR_FILE%" %*
     exit /b 0
 )
 
-start "" javaw -Xmx2g -jar "%JAR_FILE%" %*
+start "" javaw -Xmx8g -jar "%JAR_FILE%" %*
 endlocal

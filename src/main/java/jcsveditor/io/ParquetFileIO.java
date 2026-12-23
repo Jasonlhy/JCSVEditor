@@ -39,7 +39,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Reads Apache Parquet files (up to 1,000,000 rows by default) and their full footer metadata/schema
+ * Reads Apache Parquet files (up to 3,000,000 rows by default) and their full footer metadata/schema
  * into {@link TabularData} using {@link LocalInputFile}, {@link PlainParquetConfiguration},
  * and {@link LocalCompressionCodecFactory} so no Hadoop cluster configuration or native Hadoop binaries are required.
  */
@@ -64,7 +64,7 @@ public final class ParquetFileIO {
     }
 
     /**
-     * Reads up to {@link TabularData#DEFAULT_MAX_ROWS} (1,000,000) rows and full footer metadata/schema from a Parquet file.
+     * Reads up to {@link TabularData#DEFAULT_MAX_ROWS} (3,000,000) rows and full footer metadata/schema from a Parquet file.
      */
     public static TabularData read(Path path) throws IOException {
         return read(path, TabularData.DEFAULT_MAX_ROWS);
@@ -113,7 +113,7 @@ public final class ParquetFileIO {
                         Group group = recordReader.read();
                         String[] row = new String[fieldCount];
                         for (int col = 0; col < fieldCount; col++) {
-                            row[col] = pool.deduplicate(
+                            row[col] = pool.deduplicate(col,
                                     ParquetValueFormatter.formatField(group, col, fieldTypes[col]));
                         }
                         rows.add(row);

@@ -18,7 +18,7 @@ import java.util.Map;
  * Computes Data Wrangler-style dataset summaries, column profiles, type inference,
  * numeric statistics, top value frequencies, and distribution histograms.
  *
- * <p>For very large datasets (&gt; 50,000 rows, up to 1,000,000 rows), automatically
+ * <p>For very large datasets (&gt; 50,000 rows, up to 3,000,000 rows), automatically
  * profiles an evenly spaced stride sample of 50,000 rows so the UI remains instant.</p>
  */
 public final class DataProfiler {

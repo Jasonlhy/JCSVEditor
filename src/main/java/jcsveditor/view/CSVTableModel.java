@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /**
  * Swing {@link javax.swing.table.TableModel} backing CSV and Parquet table views.
- * Decoupled from UI dialogs, memory-efficient for up to 1,000,000 rows,
+ * Decoupled from UI dialogs, memory-efficient for up to 3,000,000 rows,
  * and supports toggling whether the first row is treated as column headers.
  */
 public class CSVTableModel extends AbstractTableModel {

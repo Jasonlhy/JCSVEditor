@@ -21,9 +21,9 @@ Built to avoid common spreadsheet frustrations (such as silently stripping leadi
   - **SQL Query bar** (`Ctrl+Q` / `Ctrl+Enter`) with **live field-name autocompletion** (`Ctrl+Space` or as you type): run read-only ANSI SQL (`SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, `LIMIT`, `WITH` CTEs, aggregations) against `data` (or the file's table alias), or type a bare `WHERE` predicate shorthand (e.g. `salary > 120000 AND active = true`).
   - Supports `UNCOMPRESSED`, `SNAPPY`, `GZIP`, `ZSTD`, `LZ4`, and `LZ4_RAW` compression, primitive & logical types (`STRING`, `DATE`, `TIME`, `TIMESTAMP`, `DECIMAL`, `UUID`), legacy `INT96` timestamps, and nested structs/lists/maps.
   - Export any Parquet file or SQL query result to CSV using **Export CSV** or **File → Save As**.
-- **Large Dataset Support (up to 1,000,000 rows)**:
-  - Compact `String[][]` grid storage, bounded string deduplication, and zero-copy loading support CSV and Parquet files up to **1,000,000 rows**.
-  - Datasets over **50,000 rows** automatically enter **Fast Mode**: disables rich cell styling/multi-line renderer overhead for smooth scrolling, switches column profiling to fast 50,000-row stride sampling, and runs quick filters on `Enter`.
+- **Large Dataset Support (up to 3,000,000 rows)**:
+  - Compact `String[][]` grid storage, per-column bounded string deduplication, zero-copy loading, and `-Xmx8g` release heap configuration support CSV and Parquet files up to **3,000,000 rows**.
+  - Datasets over **50,000 rows** automatically enter **Fast Mode**: disables rich cell styling/multi-line renderer overhead for smooth scrolling, switches column profiling to fast 50,000-row stride sampling, runs quick filters on `Enter`, and supports instant **Go to Row (`Ctrl+G`)** navigation.
 - **Cell & Row Selection and Copy (CSV & Parquet)**:
   - Select any single cell, rectangular cell range, or full row(s) (click/drag the left row-number gutter or choose **Edit → Select Entire Row**).
   - Press **`Ctrl+C` / `Cmd+C`** to copy a raw single cell or TSV block, or use right-click / **Edit** menu options: **Copy Cell Value**, **Copy Selected Cells (TSV)**, **Copy Row (TSV)**, **Copy Row (CSV)**, **Copy Row with Headers (CSV)**, and **Copy Column Values**.
@@ -51,7 +51,7 @@ Download ready-to-run packages for **Windows** and **macOS** directly from the [
 2. **Lightweight (Requires Java 17+ already installed)**:
    - **Windows**: `JCSVEditor-<version>-windows-no-jre.zip` — unzip and double-click `JCSVEditor.bat`
    - **macOS**: `JCSVEditor-<version>-macos-no-jre.zip` — unzip and double-click `JCSVEditor.command`
-   - **Cross-Platform JAR**: `JCSVEditor-<version>.jar` — run `java -jar JCSVEditor-<version>.jar`
+   - **Cross-Platform JAR**: `JCSVEditor-<version>.jar` — run `java -Xmx8g -jar JCSVEditor-<version>.jar`
 
 > Maintainers can trigger a new release anytime from **GitHub Actions → Release Build → Run workflow**.
 
@@ -68,13 +68,13 @@ This runs the full test suite and produces a self-contained executable JAR at `t
 ### Run
 
 ```bash
-java -jar target/JCSVEditor.jar
+java -Xmx8g -jar target/JCSVEditor.jar
 ```
 
 You can also open files directly from the command line:
 
 ```bash
-java -jar target/JCSVEditor.jar sample/utf8_nobom.csv sample/employees.parquet
+java -Xmx8g -jar target/JCSVEditor.jar sample/utf8_nobom.csv sample/employees.parquet
 ```
 
 ## Sample Files

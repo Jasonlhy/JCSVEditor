@@ -4,10 +4,10 @@ Guide for AI coding agents and human contributors working on **JCSVEditor**.
 
 ## Project Summary
 
-JCSVEditor is a lightweight Java Swing desktop viewer, editor, and VS Code Data Wrangler-style data explorer for:
-- **CSV** (`.csv`) — read and edit raw text (preserves leading zeros, supports UTF-8/GBK/Big5, handles UTF-8 BOM and multiline quoted fields), plus column profiling, instant filter/sort, and SQL querying
+JCSVEditor is a lightweight Java Swing desktop viewer, editor, and VS Code Data Wrangler-style data explorer supporting up to **3,000,000 rows** (with automatic Fast Mode above 50,000 rows and `-Xmx8g` in release packages):
+- **CSV** (`.csv`) — read and edit raw text (preserves leading zeros, supports UTF-8/GBK/Big5, handles UTF-8 BOM and multiline quoted fields), automatic first-row header detection with live toggle, cell/row copy, column profiling, instant filter/sort, and SQL querying
 - **Plain Text** (`.txt`) — read and edit
-- **Apache Parquet** (`.parquet`) — read-only inspection with Data Wrangler column profiles, full **Metadata** (file stats, key-value pairs, row groups), **Schema** (structured table + raw schema tree), interactive **ANSI SQL Query** bar, and export to CSV
+- **Apache Parquet** (`.parquet`) — read-only inspection with Data Wrangler column profiles, full **Metadata** (file stats, key-value pairs, row groups), **Schema** (structured table + raw schema tree), cell/row copy, interactive **ANSI SQL Query** bar, and export to CSV
 
 ## Requirements & Commands
 
@@ -18,14 +18,14 @@ JCSVEditor is a lightweight Java Swing desktop viewer, editor, and VS Code Data 
 # Compile with -Xlint:all (must produce 0 warnings)
 mvn compile
 
-# Run all JUnit 5 tests (runs headless via -Djava.awt.headless=true)
+# Run all JUnit 5 tests (runs headless via -Djava.awt.headless=true -Xmx6g)
 mvn test
 
 # Build runnable uber-JAR (target/JCSVEditor.jar)
 mvn package
 
 # Run the application (optionally passing files to open immediately)
-java -jar target/JCSVEditor.jar [file1.csv file2.parquet ...]
+java -Xmx8g -jar target/JCSVEditor.jar [file1.csv file2.parquet ...]
 ```
 
 ## Architecture Map

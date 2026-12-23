@@ -43,7 +43,7 @@ import java.util.Objects;
  * <ul>
  *   <li>Instant search & filter strip (press Enter in Fast Mode for &gt; 50,000 rows) + CSV "First Row is Header" toggle</li>
  *   <li>Collapsible ANSI SQL {@link QueryBarPanel} with live field-name autocompletion</li>
- *   <li>{@link CSVTable} with {@link WranglerHeaderRenderer}, {@link RowNumberHeader}, cell/row copying, and Fast Mode for up to 1,000,000 rows</li>
+ *   <li>{@link CSVTable} with {@link WranglerHeaderRenderer}, {@link RowNumberHeader}, cell/row copying, and Fast Mode for up to 3,000,000 rows</li>
  *   <li>Collapsible right-hand {@link InspectorPanel} (Summary profiles, Schema, Parquet Metadata)</li>
  * </ul>
  */

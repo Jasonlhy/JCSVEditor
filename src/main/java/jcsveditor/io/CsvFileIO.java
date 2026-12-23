@@ -17,7 +17,7 @@ import java.util.Objects;
 
 /**
  * Reads and writes RFC 4180 CSV files with explicit charset handling,
- * automatic first-row header detection, and support for up to 1,000,000 rows.
+ * automatic first-row header detection, and support for up to 3,000,000 rows.
  */
 public final class CsvFileIO {
     private static final String LINE_SEPARATOR = System.lineSeparator();

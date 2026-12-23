@@ -22,23 +22,24 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies end-to-end loading, profiling, truncation, and Fast Mode rendering
- * for 1,000,000-row CSV and Apache Parquet datasets.
+ * Verifies end-to-end loading, per-column string pooling, sampled profiling,
+ * truncation, row jumping, and Fast Mode rendering for 3,000,000-row CSV and Apache Parquet datasets.
  */
 class LargeDatasetTest {
 
-    private static final int ONE_MILLION = 1_000_000;
+    private static final int THREE_MILLION = 3_000_000;
 
     @Test
-    void loadsAndProfilesOneMillionRowCsvInFastMode(@TempDir Path tempDir) throws IOException {
-        Path csvFile = tempDir.resolve("one_million.csv");
+    void loadsAndProfilesThreeMillionRowCsvInFastMode(@TempDir Path tempDir) throws IOException {
+        Path csvFile = tempDir.resolve("three_million.csv");
         String[] departments = {"Engineering", "Data", "Product", "Finance", "Operations"};
         try (BufferedWriter writer = Files.newBufferedWriter(csvFile, StandardCharsets.UTF_8)) {
             writer.write("id,department,score,active\n");
-            for (int i = 0; i < ONE_MILLION; i++) {
+            for (int i = 0; i < THREE_MILLION; i++) {
                 writer.write(Integer.toString(i));
                 writer.write(',');
                 writer.write(departments[i % departments.length]);
@@ -52,15 +53,17 @@ class LargeDatasetTest {
         TabularData data = CsvFileIO.read(csvFile, StandardCharsets.UTF_8);
         assertTrue(data.hasExplicitHeader());
         assertEquals(List.of("id", "department", "score", "active"), data.columnNames());
-        assertEquals(ONE_MILLION, data.rowCount());
+        assertEquals(THREE_MILLION, data.rowCount());
         assertFalse(data.isTruncated());
         assertEquals("0", data.cellAt(0, 0));
         assertEquals("Engineering", data.cellAt(0, 1));
-        assertEquals("999999", data.cellAt(ONE_MILLION - 1, 0));
-        assertEquals("Operations", data.cellAt(ONE_MILLION - 1, 1));
+        assertEquals("2999999", data.cellAt(THREE_MILLION - 1, 0));
+        assertEquals("Operations", data.cellAt(THREE_MILLION - 1, 1));
+        // Per-column StringPool keeps categorical column deduplicated even after unique ID column saturates
+        assertSame(data.cellAt(4, 1), data.cellAt(THREE_MILLION - 1, 1));
 
         DatasetProfile profile = DataProfiler.profile(data);
-        assertEquals(ONE_MILLION, profile.rowCount());
+        assertEquals(THREE_MILLION, profile.rowCount());
         assertTrue(profile.sampled());
         assertEquals(DataProfiler.MAX_EXACT_PROFILE_ROWS, profile.sampledRowCount());
         assertEquals(4, profile.columns().size());
@@ -68,8 +71,12 @@ class LargeDatasetTest {
         CSVTableModel model = new CSVTableModel(data);
         CSVTable table = new CSVTable(model);
         assertTrue(table.isFastMode());
-        assertEquals(ONE_MILLION, table.getRowCount());
-        assertEquals("999999", table.getValueAt(ONE_MILLION - 1, 0));
+        assertEquals(THREE_MILLION, table.getRowCount());
+        assertEquals("2999999", table.getValueAt(THREE_MILLION - 1, 0));
+
+        // Verify Go to Row selects the requested 1-based row
+        table.scrollToRow(2_500_000);
+        assertEquals(2_499_999, table.getSelectedRow());
 
         // Verify maxRows cap truncation tracking
         TabularData capped = CsvFileIO.read(csvFile, StandardCharsets.UTF_8, 10_000, true);
@@ -78,8 +85,8 @@ class LargeDatasetTest {
     }
 
     @Test
-    void loadsAndProfilesOneMillionRowParquetInFastMode(@TempDir Path tempDir) throws IOException {
-        Path parquetFile = tempDir.resolve("one_million.parquet");
+    void loadsAndProfilesThreeMillionRowParquetInFastMode(@TempDir Path tempDir) throws IOException {
+        Path parquetFile = tempDir.resolve("three_million.parquet");
         MessageType schema = MessageTypeParser.parseMessageType("""
                 message big_events {
                   required int64 event_id;
@@ -93,8 +100,8 @@ class LargeDatasetTest {
         ParquetTestWriter.writeStreamed(
                 parquetFile,
                 schema,
-                ONE_MILLION,
-                100_000,
+                THREE_MILLION,
+                250_000,
                 CompressionCodecName.SNAPPY,
                 i -> {
                     SimpleGroup group = new SimpleGroup(schema);
@@ -106,31 +113,32 @@ class LargeDatasetTest {
                 });
 
         TabularData data = ParquetFileIO.read(parquetFile);
-        assertEquals(ONE_MILLION, data.rowCount());
+        assertEquals(THREE_MILLION, data.rowCount());
         assertFalse(data.isTruncated());
         assertEquals(List.of("event_id", "category", "amount", "ok"), data.columnNames());
         assertNotNull(data.parquetMetadata());
-        assertEquals(ONE_MILLION, data.parquetMetadata().totalRows());
-        assertEquals(10, data.parquetMetadata().rowGroups().size());
+        assertEquals(THREE_MILLION, data.parquetMetadata().totalRows());
+        assertEquals(12, data.parquetMetadata().rowGroups().size());
         assertEquals("0", data.cellAt(0, 0));
         assertEquals("A", data.cellAt(0, 1));
-        assertEquals("999999", data.cellAt(ONE_MILLION - 1, 0));
-        assertEquals("D", data.cellAt(ONE_MILLION - 1, 1));
+        assertEquals("2999999", data.cellAt(THREE_MILLION - 1, 0));
+        assertEquals("D", data.cellAt(THREE_MILLION - 1, 1));
+        assertSame(data.cellAt(3, 1), data.cellAt(THREE_MILLION - 1, 1));
 
         DatasetProfile profile = DataProfiler.profile(data);
-        assertEquals(ONE_MILLION, profile.rowCount());
+        assertEquals(THREE_MILLION, profile.rowCount());
         assertTrue(profile.sampled());
         assertEquals(DataProfiler.MAX_EXACT_PROFILE_ROWS, profile.sampledRowCount());
 
         CSVTableModel model = new CSVTableModel(data, true);
         CSVTable table = new CSVTable(model);
         assertTrue(table.isFastMode());
-        assertEquals(ONE_MILLION, table.getRowCount());
+        assertEquals(THREE_MILLION, table.getRowCount());
 
         // Verify maxRows truncation flag
         TabularData capped = ParquetFileIO.read(parquetFile, 5_000);
         assertEquals(5_000, capped.rowCount());
         assertTrue(capped.isTruncated());
-        assertEquals(ONE_MILLION, capped.totalRowCount());
+        assertEquals(THREE_MILLION, capped.totalRowCount());
     }
 }
