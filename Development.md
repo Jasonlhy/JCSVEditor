@@ -59,4 +59,5 @@ To load and explore CSV and Apache Parquet files up to **3,000,000 rows** smooth
 - **Parquet I/O**: `ParquetFileIO` uses `parquet-hadoop` with `LocalInputFile`, `PlainParquetConfiguration`, and `LocalCompressionCodecFactory`. Transitive Hadoop dependencies are intentionally excluded in `pom.xml` to keep the packaged JAR small and portable across OSes and JDK 17+.
 - **Testing**: All tests run with `-Djava.awt.headless=true -Xmx6g`. Keep parsing, I/O, and state logic outside Swing components so it remains fast and deterministic to test.
 - **Compiler checks**: `maven-compiler-plugin` enables `-Xlint:all -Xlint:-serial`. Keep builds warning-free.
+- **Architecture & Performance KB**: See [docs/ARCHITECTURE_AND_PERFORMANCE.md](docs/ARCHITECTURE_AND_PERFORMANCE.md) for system diagrams, ADRs, benchmarks, and tuning constants.
 - **Agent guide**: See [AGENTS.md](AGENTS.md) for concise architecture invariants and step-by-step extension recipes.

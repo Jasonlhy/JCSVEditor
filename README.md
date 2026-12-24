@@ -90,5 +90,6 @@ The `sample/` directory includes test fixtures for quick verification:
 
 ## Development & Maintenance
 
-- See [Development.md](Development.md) for the developer guide and architecture overview.
+- See [docs/ARCHITECTURE_AND_PERFORMANCE.md](docs/ARCHITECTURE_AND_PERFORMANCE.md) for the full architecture record, ADRs, and 3,000,000-row performance optimization knowledge base.
+- See [Development.md](Development.md) for the developer guide and common commands.
 - See [AGENTS.md](AGENTS.md) for repository conventions, invariants, and task recipes for AI coding agents and contributors.
