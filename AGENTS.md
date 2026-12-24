@@ -42,7 +42,7 @@ All Java code lives under the `jcsveditor` root package (never add classes to th
 | `jcsveditor.query` | Read-only in-memory H2 ANSI SQL query engine & context-aware field-name autocomplete | `TabularQueryEngine`, `SqlCompletionEngine`, `QueryResult`, `QueryException` |
 | `jcsveditor.view` | Modular Swing UI & Data Wrangler workspace components | `MainFrame`, `ContentPanel`, `TabularWorkspacePanel`, `InspectorPanel`, `QueryBarPanel`, `WranglerHeaderRenderer`, `DistributionChartPanel`, `RowNumberHeader`, `SidebarPanel`, `FileExplorerPanel`, `OpenFilesPanel`, `CSVTable`, `CSVTableModel`, `TableOperations`, `AboutDialog`, `IconLoader` |
 | `src/main/resources/icons/` | Bundled UI icons loaded via classpath (`IconLoader`) | lowercase filenames (`csv.png`, `txt.png`, `parquet.png`, etc.) |
-| `docs/` | User Manual and captured UI screenshots | `USER_MANUAL.md`, `screenshots/*.png` |
+| `docs/` | User Manual, Architecture & Performance Knowledge Base, and captured UI screenshots | `USER_MANUAL.md`, `ARCHITECTURE_AND_PERFORMANCE.md`, `screenshots/*.png` |
 | `packaging/` | Launcher scripts (`JCSVEditor.bat`, `JCSVEditor.command`) for no-JRE release bundles | `windows/`, `macos/`, `README-no-jre.txt` |
 | `.github/workflows/` | CI (JDK 17/21) and manual `workflow_dispatch` Release Build (Windows & macOS with/without embedded JRE) | `ci.yml`, `release.yml` |
 | `sample/` | Sample CSV and Parquet fixtures used in manual and automated tests | `utf8_nobom.csv`, `utf8_bom.csv`, `utf8_multiple_line.csv`, `gbk.csv`, `big5.csv`, `employees.parquet` |
@@ -58,14 +58,20 @@ All Java code lives under the `jcsveditor` root package (never add classes to th
    - `CSVTableModel` must also stay dialog-free and headless-testable.
 3. **Read-only SQL query safety**:
    - `TabularQueryEngine` runs against a fresh private in-memory H2 database per query and explicitly blocks DDL/DML, multi-statement batches, and H2 filesystem functions (`CSVREAD`, `FILE_READ`, etc.). Keep these guards intact.
-4. **Classpath assets only**:
+4. **Large-dataset performance invariants (up to 3,000,000 rows)**:
+   - Keep `TabularData` backed directly by a compact `String[][]` grid (`DEFAULT_MAX_ROWS = 3_000_000`) and pass pre-normalized arrays via `TabularData.ofOwned(...)`; `CSVTableModel` must adopt `rawCells()` directly without cloning for read-only or `> 50,000`-row grids.
+   - Keep per-column bounded deduplication in `StringPool` (65,536/col, 524,288 global, saturation short-circuit) scoped per read — never use `String.intern()`.
+   - Preserve automatic **Fast Mode** above `50,000` rows: plain `FastCellRenderer` in `CSVTable`, disabled live `TableRowSorter` on the EDT (filter on `Enter`), 50,000-row stride sampling in `DataProfiler`, `Ctrl+G` Go to Row, and the 200,000-cell clipboard copy confirmation guard.
+   - Keep `-Xmx8g` in release packaging (`.github/workflows/release.yml`, `packaging/windows/JCSVEditor.bat`, `packaging/macos/JCSVEditor.command`).
+   - See [docs/ARCHITECTURE_AND_PERFORMANCE.md](docs/ARCHITECTURE_AND_PERFORMANCE.md) for full architecture diagrams, ADRs, benchmarks, and future disk-backed scaling plans.
+5. **Classpath assets only**:
    - Load all icons through `IconLoader.load("name.ext")` from `src/main/resources/icons/` using lowercase filenames. Never use relative filesystem paths like `./graph/...`.
-5. **Strict compiler cleanliness**:
+6. **Strict compiler cleanliness**:
    - `pom.xml` compiles with `-Xlint:all -Xlint:-serial` and `--release 17`.
    - Do not use deprecated APIs (e.g. `java.util.Observable`/`Observer`, `new Boolean(...)`, `BytesInput.toByteArray()`).
    - Keep Swing subclasses (`JFrame`, `JPanel`, `JDialog`, `JTable`, `JTabbedPane`) `final` unless explicitly designed for subclassing, to avoid JDK 21+ `this-escape` warnings.
-6. **Headless testing**:
-   - `maven-surefire-plugin` runs with `-Djava.awt.headless=true`. All tests must pass without an X11/display server.
+7. **Headless testing**:
+   - `maven-surefire-plugin` runs with `-Djava.awt.headless=true -Xmx6g` (including 3,000,000-row CSV and Parquet integration tests in `LargeDatasetTest`). All tests must pass without an X11/display server.
 
 ## Common Maintenance Recipes
 
